@@ -156,6 +156,16 @@
   .offer label{display:flex;gap:10px;align-items:flex-start;font-size:16px}
   .offer input[type=checkbox]{width:26px;height:26px;min-height:26px;flex:0 0 auto;margin-top:2px}
   .prog-status{font-size:14px;color:var(--mut);margin-top:6px}
+  .ocr-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ocr-opt{border:1.5px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px}
+  .ocr-opt[data-side=start]{border-color:#9fd0e0;background:#f4fafc}
+  .ocr-t{font-weight:700;font-size:15px;line-height:1.25;text-align:center;color:var(--txt)}
+  .ocr-t span{color:var(--pri)}
+  .ocr-opt .ocr-btn{font-size:16px;padding:8px 6px;width:100%}
+  .ovl .side-badge{display:inline-block;font-size:14px;font-weight:700;border-radius:8px;padding:3px 8px;margin-bottom:6px;background:var(--pri2);color:var(--pri)}
+  .offer.susp{border-color:var(--bad);background:#fff5f5}
+  button.neuer-tag{width:100%;margin-top:10px;font-size:18px;min-height:52px}
+  .carry-hint{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff6e5;color:var(--warn);font-size:15px;font-weight:600}
 </style>
 </head>
 <body>
@@ -179,10 +189,12 @@
       <button class="btn" id="nextDay" aria-label="Nächster Tag">›</button>
     </div>
     <div class="date-de" id="dateDe"></div>
+    <button class="btn pri full neuer-tag" id="newDayBtn" type="button">＋ Neuer Tag</button>
     <div class="saved-days">
       <span class="lbl" style="margin:0;white-space:nowrap">Gespeichert:</span>
       <select id="savedDays" aria-label="Gespeicherte Tage"></select>
     </div>
+    <div class="carry-hint hidden" id="carryHint"></div>
     <div class="info hidden" id="hinweis"></div>
   </div>
 
@@ -192,13 +204,21 @@
     <!-- 1 Programme -->
     <section class="pg" data-pg="prog">
       <div class="card ocr-card">
-        <div class="actions">
-          <button class="btn pri ocr-btn" id="ocrBtn" type="button">📷 Kassenbeleg fotografieren</button>
-          <button class="btn" id="ocrGalleryBtn" type="button">Aus Galerie wählen</button>
+        <div class="ocr-two">
+          <div class="ocr-opt" data-side="start">
+            <div class="ocr-t">Beleg Vortag<br><span>→ Zähler Start</span></div>
+            <button class="btn pri ocr-btn" id="ocrStartCam" type="button">📷 Kamera</button>
+            <button class="btn ocr-btn" id="ocrStartGal" type="button">🖼 Galerie</button>
+          </div>
+          <div class="ocr-opt" data-side="ende">
+            <div class="ocr-t">Beleg heute<br><span>→ Zähler Ende</span></div>
+            <button class="btn pri ocr-btn" id="ocrEndeCam" type="button">📷 Kamera</button>
+            <button class="btn ocr-btn" id="ocrEndeGal" type="button">🖼 Galerie</button>
+          </div>
         </div>
         <input type="file" id="ocrFile" accept="image/*" capture="environment" class="hidden">
         <input type="file" id="ocrGallery" accept="image/*" class="hidden">
-        <p class="note" style="margin:6px 0 0">Foto aufnehmen oder aus der Galerie wählen. Der Beleg wird direkt auf dem Gerät gelesen (auch offline) und vor dem Übernehmen zur Kontrolle angezeigt.</p>
+        <p class="note" style="margin:8px 0 0">Der Beleg vom Vortag füllt die Start-Zähler, der Beleg von heute die Ende-Zähler. Gelesen wird direkt auf dem Gerät (auch offline), vor dem Übernehmen kommt eine Kontrolle.</p>
       </div>
       <div class="card">
         <h2>Waschzählerstand gesamt <span class="sum" id="sumWaesche"></span></h2>
@@ -752,6 +772,7 @@ const delBtn = (fn) => { const b = el('button', { class: 'del', type: 'button', 
    ===================================================================== */
 function renderAll() {
   $('dateInput').value = currentDate;
+  renderCarryHint();
   $('dateDe').textContent = WD_LONG[wdIdx(currentDate)] + ', ' + fmtDate(currentDate);
   $('hinweis').textContent = day.hinweis || '';
   $('hinweis').classList.toggle('hidden', !day.hinweis);
@@ -769,7 +790,7 @@ function renderProgramme() {
     const box = el('div', { class: 'prog', 'data-prog': i });
     box.append(el('div', { class: 'top' }, [el('span', {}, 'P' + (i + 1)), el('span', { class: 'price' }, fmt(num(day.preise[i])) + ' CHF')]));
     box.append(el('div', { class: 'g3' }, [
-      fld('Zähler Start', intInput(p.start, v => { p.start = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Start', 'data-start': i })),
+      fld('Zähler Start', intInput(p.start, v => { p.start = v; day.carryFrom = null; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Start', 'data-start': i })),
       fld('Zähler Ende', intInput(p.ende, v => { p.ende = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Ende', 'data-ende': i, class: 'num ende' })),
       el('div', { class: 'big' }, [el('div', { class: 'a', 'data-anzahl': i }), el('div', { class: 'u', 'data-umsatz': i })])
     ]));
@@ -1030,8 +1051,55 @@ async function takePrevCounters() {
   prev.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende)) { day.programme[i].start = p.ende; n++; } });
   if (filled(prev.waesche.ende)) { day.waesche.start = prev.waesche.ende; n++; }
   if (filled(prev.kasse.ende)) { day.kasse.start = prev.kasse.ende; n++; }
+  day.carryFrom = n ? prevDate : null;
   renderAll(); persist();
   toast(n + ' Start-Zähler vom ' + fmtDate(prevDate) + ' übernommen.');
+}
+
+/* =====================================================================
+   NEUER TAG: nächster Tag nach dem letzten gespeicherten (oder heute), Start-Zähler vom letzten gespeicherten Tag
+   ===================================================================== */
+function newDayTarget() {
+  const today = todayStr();
+  if (!savedList.length) return today;
+  const last = savedList[savedList.length - 1];
+  const next = shiftDate(last, 1);
+  return next > today ? next : today;
+}
+async function createNewDay() {
+  savedList = await Storage.listDays();
+  const target = newDayTarget();
+  const stored = await Storage.loadDay(target);
+  if (stored && !isDayEmpty(normalizeDay(stored, target))) {
+    if (!confirm('Der ' + fmtDate(target) + ' hat schon Daten. Start-Zähler mit den Ende-Zählern des letzten gespeicherten Tages überschreiben?')) {
+      await openDay(target); showTab('tag'); showPage(0);
+      return;
+    }
+  }
+  await openDay(target);
+  const prevList = savedList.filter(d => d < target);
+  let from = null;
+  if (prevList.length) {
+    from = prevList[prevList.length - 1];
+    const prev = normalizeDay(await Storage.loadDay(from), from);
+    prev.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende)) day.programme[i].start = p.ende; });
+    if (filled(prev.waesche.ende)) day.waesche.start = prev.waesche.ende;
+    if (filled(prev.kasse.ende)) day.kasse.start = prev.kasse.ende;
+  }
+  day.carryFrom = from;
+  await persist();
+  renderAll();
+  showTab('tag'); showPage(0);
+  toast(from ? 'Neuer Tag ' + fmtDate(target) + ' – Start vom ' + fmtDate(from) + ' übernommen.' : 'Neuer Tag ' + fmtDate(target) + '.');
+}
+// Hinweis, wenn der Start von einem Tag stammt, der nicht der direkte Vortag ist
+function renderCarryHint() {
+  const h = $('carryHint'); if (!h) return;
+  const from = day && day.carryFrom;
+  if (from && from !== shiftDate(currentDate, -1)) {
+    h.textContent = 'Start übernommen vom ' + fmtDate(from).slice(0, 6) + ' – stimmt das? Sonst Vortags-Beleg fotografieren.';
+    h.classList.remove('hidden');
+  } else h.classList.add('hidden');
 }
 
 /* =====================================================================
@@ -1408,11 +1476,11 @@ $('dateInput').addEventListener('change', e => { if (e.target.value) openDay(e.t
 $('prevDay').addEventListener('click', () => openDay(shiftDate(currentDate, -1)));
 $('nextDay').addEventListener('click', () => openDay(shiftDate(currentDate, 1)));
 $('savedDays').addEventListener('change', e => { if (e.target.value) openDay(e.target.value); });
-$('waStart').addEventListener('input', e => { day.waesche.start = e.target.value; onChange(); });
+$('waStart').addEventListener('input', e => { day.waesche.start = e.target.value; day.carryFrom = null; onChange(); });
 $('waEnde').addEventListener('input', e => { day.waesche.ende = e.target.value; onChange(); });
 $('ecTerminal').addEventListener('input', e => { day.ec.terminal = e.target.value; onChange(); });
 $('ecTrans').addEventListener('input', e => { day.ec.transaktionen = e.target.value; onChange(); });
-$('kaStart').addEventListener('input', e => { day.kasse.start = e.target.value; onChange(); });
+$('kaStart').addEventListener('input', e => { day.kasse.start = e.target.value; day.carryFrom = null; onChange(); });
 $('kaEnde').addEventListener('input', e => { day.kasse.ende = e.target.value; onChange(); });
 $('kartenNr').addEventListener('input', e => { day.kartenNr = e.target.value; persist(); });
 $('bemerk').addEventListener('input', e => { day.bemerkungen = e.target.value; persist(); });
@@ -1427,6 +1495,7 @@ $('addProgram').addEventListener('click', () => addProgram(0));
 $('addArtikel').addEventListener('click', () => { settings.artikel.push({ name: '', nr: '', wert: '' }); saveSettings(); renderSettings(); });
 $('addKartenWert').addEventListener('click', () => { settings.kartenWerte.push(''); saveSettings(); renderSettings(); });
 $('takePrev').addEventListener('click', takePrevCounters);
+$('newDayBtn').addEventListener('click', createNewDay);
 $('monthInput').addEventListener('change', renderMonth);
 $('pdfBtn').addEventListener('click', makePdf);
 $('csvDay').addEventListener('click', () => download('tagesabrechnung-' + currentDate + '.csv', dayCsv(currentDate, day), 'text/csv;charset=utf-8'));
@@ -1707,6 +1776,7 @@ const fmtMoney = (v) => v == null ? '' : s2(v);
 function parseInputNum(v) { const t = String(v == null ? '' : v).replace(/[\s'’]/g, '').replace(',', '.'); if (t === '' || !/^-?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null; return parseFloat(t); }
 
 let ocrReview = null;
+let ocrSide = 'ende';   // 'start' = Beleg Vortag → Zähler Start, 'ende' = Beleg heute → Zähler Ende
 
 async function ocrPrevDay(date) {
   const list = (await Storage.listDays()).filter(d => d < date);
@@ -1730,7 +1800,8 @@ function ocrBuildReview(parsed) {
     time: parsed.time || '',
     rows,
     summe: parsed.summe && parsed.summe.umsatz != null ? fmtMoney(parsed.summe.umsatz) : '',
-    waeschEnde: '',
+    waesch: '',
+    side: ocrSide,
     priceUpd: {}, addProg: {}
   };
 }
@@ -1741,6 +1812,7 @@ function ocrShowProgress(msg) {
   let o = $('ocrOverlay');
   if (!o) {
     o = el('div', { class: 'ovl', id: 'ocrOverlay' }, el('div', { class: 'sheet' }, [
+      el('div', { class: 'side-badge' }, ocrSide === 'start' ? 'Beleg Vortag → Zähler START' : 'Beleg heute → Zähler ENDE'),
       el('h2', {}, 'Kassenbeleg lesen'),
       el('p', { id: 'ocrProgMsg' }, msg),
       el('p', { class: 'prog-status' }, 'Die Texterkennung läuft auf diesem Gerät. Das kann einige Sekunden dauern.')
@@ -1772,8 +1844,12 @@ async function ocrRenderReview() {
   const sheet = el('div', { class: 'sheet' });
   o = el('div', { class: 'ovl', id: 'ocrOverlay' }, sheet);
   document.body.append(o);
-  sheet.append(el('h2', {}, 'Kassenbeleg prüfen'));
-  sheet.append(el('p', { class: 'prog-status', style: 'margin-top:0' }, 'Bitte die gelesenen Werte kontrollieren und bei Bedarf korrigieren. Rot = fehlt oder passt nicht.'));
+  const isStart = r.side === 'start';
+  sheet.append(el('div', { class: 'side-badge', id: 'ocrSideBadge' }, isStart ? 'Beleg Vortag → Zähler START' : 'Beleg heute → Zähler ENDE'));
+  sheet.append(el('h2', {}, isStart ? 'Kassenbeleg prüfen: Zähler Start' : 'Kassenbeleg prüfen: Zähler Ende'));
+  sheet.append(el('p', { class: 'prog-status', style: 'margin-top:0' }, isStart
+    ? 'Diese Werte werden als Start-Zähler in den geöffneten Tag ' + fmtDate(currentDate) + ' eingetragen. Bitte kontrollieren. Rot = fehlt oder passt nicht.'
+    : 'Diese Werte werden als Ende-Zähler eingetragen. Bitte kontrollieren. Rot = fehlt oder passt nicht.'));
 
   // Datum
   const dInp = el('input', { type: 'date', id: 'ocrDate', 'aria-label': 'Datum vom Beleg' });
@@ -1786,7 +1862,7 @@ async function ocrRenderReview() {
 
   // Tabelle
   const tbl = el('table', {}, [
-    el('thead', {}, el('tr', {}, [el('th', {}, 'Programm'), el('th', {}, 'Preis'), el('th', {}, 'Z1 Wäsche (Ende)'), el('th', {}, 'Z1 Umsatz')]))
+    el('thead', {}, el('tr', {}, [el('th', {}, 'Programm'), el('th', {}, 'Preis'), el('th', {}, isStart ? 'Z1 Wäsche (Start)' : 'Z1 Wäsche (Ende)'), el('th', {}, 'Z1 Umsatz')]))
   ]);
   const tb = el('tbody', { id: 'ocrRows' });
   const mkInp = (row, key, mode) => {
@@ -1808,9 +1884,9 @@ async function ocrRenderReview() {
   sheet.append(tbl);
 
   // Handschriftlicher Waschzählerstand
-  const wInp = intInput(r.waeschEnde, v => { r.waeschEnde = v; ocrRecheck(); }, { id: 'ocrWaesch', 'aria-label': 'Waschzählerstand (handschriftlich)' });
+  const wInp = intInput(r.waesch, v => { r.waesch = v; ocrRecheck(); }, { id: 'ocrWaesch', 'aria-label': 'Waschzählerstand (handschriftlich)' });
   sheet.append(el('div', { class: 'f', style: 'margin-top:8px' }, [
-    el('label', { class: 'lbl' }, 'Waschzählerstand gesamt (handschriftlich auf dem Beleg) – bitte eintippen'), wInp]));
+    el('label', { class: 'lbl' }, 'Waschzählerstand gesamt ' + (isStart ? 'Start' : 'Ende') + ' (handschriftlich auf dem Beleg) – bitte eintippen'), wInp]));
 
   sheet.append(el('div', { id: 'ocrChecks' }));
   sheet.append(el('div', { id: 'ocrOffers' }));
@@ -1834,6 +1910,10 @@ async function ocrRecheck() {
 
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && validDateStr(r.date);
   if (!dateOk) { add('bad', 'Datum fehlt oder ist ungültig – bitte eintragen.'); mark('#ocrDate', 'bad'); }
+  else if (r.side === 'start') {
+    if (r.date >= currentDate) { add('warn', 'Beleg vom ' + fmtDate(r.date) + ' ist nicht vom Vortag (geöffnet: ' + fmtDate(currentDate) + '). Die Start-Zähler werden trotzdem in den ' + fmtDate(currentDate) + ' eingetragen.'); }
+    else add('ok', 'Beleg vom ' + fmtDate(r.date) + ' → Start-Zähler für den ' + fmtDate(currentDate) + '.');
+  }
   else if (r.date !== currentDate) add('warn', 'Datum vom Beleg: ' + fmtDate(r.date) + ' (geöffnet ist ' + fmtDate(currentDate) + '). Beim Übernehmen wird der ' + fmtDate(r.date) + ' geöffnet.');
 
   const rows = r.rows.map(x => ({ num: x.num, preis: parseInputNum(x.preis), waesche: parseInputNum(x.waesche), umsatz: parseInputNum(x.umsatz) }));
@@ -1854,7 +1934,8 @@ async function ocrRecheck() {
   }
 
   // 2) Vergleich mit dem vorherigen gespeicherten Tag
-  const prev = dateOk ? await ocrPrevDay(r.date) : null;
+  // Ende-Scan: Vergleich mit dem Vortag des Beleg-Datums. Start-Scan: Vergleich mit dem Start, der jetzt im geöffneten Tag steht.
+  const prev = dateOk && r.side !== 'start' ? await ocrPrevDay(r.date) : null;
   r.prev = prev;
   if (prev) {
     let exp = 0, okAll = true; const badRows = [];
@@ -1876,14 +1957,37 @@ async function ocrRecheck() {
         add('bad', '✗ Preis × Anzahl seit ' + fmtDate(prev.date) + ' = ' + fmt(exp) + ', Umsatz laut Kasse = ' + fmt(dK) + (badRows.length ? '. ' + badRows.join('; ') : '') + '. Bitte Zähler prüfen.');
       }
     } else add('warn', 'Vortag ' + fmtDate(prev.date) + ' hat keinen Kassen-Umsatzzähler – Vergleich nicht möglich.');
-  } else if (dateOk) add('warn', 'Kein früherer gespeicherter Tag – Start-Zähler bleiben leer.');
+  } else if (dateOk && r.side !== 'start') add('warn', 'Kein früherer gespeicherter Tag – Start-Zähler bleiben leer (ausser mit „Beleg Vortag → Zähler Start“).');
+  if (r.side === 'start') {
+    const hasStart = day.programme.some(p => filled(p.start)) || filled(day.kasse.start) || filled(day.waesche.start);
+    if (hasStart) add('warn', 'Im ' + fmtDate(currentDate) + ' sind schon Start-Zähler eingetragen. Sie werden beim Übernehmen durch diesen Beleg ersetzt.');
+  } else if (dateOk) {
+    // Ende-Scan: Kontrolle Preis × Anzahl mit den Start-Zählern des Beleg-Tages
+    const tgt = r.date === currentDate ? day : (await Storage.loadDay(r.date) ? normalizeDay(await Storage.loadDay(r.date), r.date) : null);
+    if (!prev && tgt && filled(tgt.kasse.start) && summe != null) {
+      let exp = 0, okAll = true;
+      rows.forEach(x => {
+        const tp = tgt.programme[x.num - 1];
+        if (!tp || !filled(tp.start) || x.waesche == null || x.preis == null) { okAll = false; return; }
+        exp += (x.waesche - num(tp.start)) * x.preis;
+      });
+      exp = r2(exp);
+      const dK = r2(summe - num(tgt.kasse.start));
+      if (okAll && Math.abs(exp - dK) < 0.005) add('ok', '✓ Preis × Anzahl (Ende − Start) = Umsatz laut Kasse (' + fmt(dK) + ')');
+      else add('bad', '✗ Preis × Anzahl (Ende − Start) = ' + fmt(exp) + ', Umsatz laut Kasse = ' + fmt(dK) + '. Bitte Zähler prüfen.');
+    }
+  }
 
   // Handschriftlicher Waschzähler
-  const w = parseInputNum(r.waeschEnde);
+  const w = parseInputNum(r.waesch);
   if (w == null) mark('#ocrWaesch', 'warn');
   else if (prev && filled(prev.day.waesche.ende) && w < num(prev.day.waesche.ende)) { mark('#ocrWaesch', 'bad'); add('bad', 'Waschzählerstand ist kleiner als am ' + fmtDate(prev.date) + '.'); }
+  else if (r.side === 'ende') {
+    const tgt = r.date === currentDate ? day : null;
+    if (tgt && filled(tgt.waesche.start) && w < num(tgt.waesche.start)) { mark('#ocrWaesch', 'bad'); add('bad', 'Waschzählerstand Ende ist kleiner als Start.'); }
+  }
 
-  // Preise / neue Programme
+  // Preise / neue Programme – nie automatisch übernehmen: Checkbox immer leer, Benutzer muss anhaken
   const offers = $('ocrOffers'); offers.innerHTML = '';
   const nKnown = settings.preise.length;
   rows.forEach(x => {
@@ -1891,27 +1995,62 @@ async function ocrRecheck() {
     if (x.num <= nKnown) {
       const sp = num(settings.preise[x.num - 1]);
       if (Math.abs(sp - x.preis) > 0.004) {
-        if (r.priceUpd[x.num] == null) r.priceUpd[x.num] = true;
+        const sanity = priceSanity(x.preis, sp);
+        if (r.priceUpd[x.num] == null) r.priceUpd[x.num] = false;
+        if (!sanity.ok) {
+          // unplausibel (z. B. 117.50 statt 17.50): kein Angebot zum Aktualisieren
+          r.priceUpd[x.num] = false;
+          offers.append(el('div', { class: 'offer susp' }, '⚠ P' + x.num + ': gelesener Preis ' + fmt(x.preis) + ' CHF ist unplausibel (' + sanity.reason + '). Gespeicherter Preis ' + fmt(sp) + ' CHF bleibt. Bitte den Preis oben in der Tabelle korrigieren, falls der Beleg wirklich einen anderen Preis zeigt.'));
+          mark(`[data-ocr="preis-${x.num}"]`, 'bad');
+          return;
+        }
         const cb = el('input', { type: 'checkbox', id: 'ocrPrice' + x.num }); cb.checked = !!r.priceUpd[x.num];
         cb.addEventListener('change', () => { r.priceUpd[x.num] = cb.checked; });
         offers.append(el('div', { class: 'offer' }, el('label', { for: 'ocrPrice' + x.num }, [cb,
-          el('span', {}, 'P' + x.num + ': Preis auf dem Beleg ' + fmt(x.preis) + ' CHF, in den Einstellungen ' + fmt(sp) + ' CHF. Preis aktualisieren (für diesen Tag und neue Tage)')])));
+          el('span', {}, 'P' + x.num + ': Preis auf dem Beleg ' + fmt(x.preis) + ' CHF, in den Einstellungen ' + fmt(sp) + ' CHF. Preis aktualisieren? (nur wenn angehakt; gilt für diesen Tag und neue Tage)')])));
         mark(`[data-ocr="preis-${x.num}"]`, 'warn');
       } else delete r.priceUpd[x.num];
     } else if (x.preis > 0) {
-      if (r.addProg[x.num] == null) r.addProg[x.num] = true;
+      const sanity = priceSanity(x.preis, null);
+      if (r.addProg[x.num] == null) r.addProg[x.num] = false;
+      if (!sanity.ok) {
+        r.addProg[x.num] = false;
+        offers.append(el('div', { class: 'offer susp' }, '⚠ P' + x.num + ': gelesener Preis ' + fmt(x.preis) + ' CHF ist unplausibel (' + sanity.reason + '). Programm wird nicht hinzugefügt.'));
+        mark(`[data-ocr="preis-${x.num}"]`, 'bad');
+        return;
+      }
       const cb = el('input', { type: 'checkbox', id: 'ocrAdd' + x.num }); cb.checked = !!r.addProg[x.num];
       cb.addEventListener('change', () => { r.addProg[x.num] = cb.checked; });
       offers.append(el('div', { class: 'offer' }, el('label', { for: 'ocrAdd' + x.num }, [cb,
-        el('span', {}, 'Neues Programm P' + x.num + ' mit Preis ' + fmt(x.preis) + ' CHF gefunden. Programm hinzufügen (Einstellungen, App, CSV und PDF)')])));
+        el('span', {}, 'Neues Programm P' + x.num + ' mit Preis ' + fmt(x.preis) + ' CHF gefunden. Programm hinzufügen? (nur wenn angehakt; Einstellungen, App, CSV und PDF)')])));
     }
   });
 }
 
+// Preis-Plausibilität: typischer Bereich und keine zusätzliche/fehlende Ziffer gegenüber dem bekannten Preis
+function priceSanity(read, known) {
+  if (read == null || !(read > 0)) return { ok: false, reason: 'kein Preis' };
+  if (read > 99) return { ok: false, reason: 'über 99 CHF' };
+  if (known != null && known > 0) {
+    const a = String(Math.round(read * 100)), b = String(Math.round(known * 100));
+    const oneInserted = (longer, shorter) => {
+      if (longer.length !== shorter.length + 1) return false;
+      for (let i = 0; i < longer.length; i++) if (longer.slice(0, i) + longer.slice(i + 1) === shorter) return true;
+      return false;
+    };
+    if (oneInserted(a, b)) return { ok: false, reason: 'sieht aus wie ' + fmt(known) + ' mit einer zusätzlichen Ziffer' };
+    if (oneInserted(b, a)) return { ok: false, reason: 'sieht aus wie ' + fmt(known) + ' mit einer fehlenden Ziffer' };
+    if (read > known * 3 || read < known / 3) return { ok: false, reason: 'stark abweichend von ' + fmt(known) };
+  }
+  return { ok: true };
+}
+
 async function ocrApply() {
   const r = ocrReview; if (!r) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !validDateStr(r.date)) { alert('Bitte ein gültiges Datum eintragen.'); return; }
-  const target = r.date;
+  const isStart = r.side === 'start';
+  if (!isStart && (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !validDateStr(r.date))) { alert('Bitte ein gültiges Datum eintragen.'); return; }
+  // Start-Scan (Beleg Vortag): immer in den geöffneten Tag. Ende-Scan: Datum vom Beleg.
+  const target = isStart ? currentDate : r.date;
   // Zieltag laden (falls anderes Datum)
   if (target !== currentDate) {
     const stored = await Storage.loadDay(target);
@@ -1921,10 +2060,10 @@ async function ocrApply() {
   }
   const rows = r.rows.map(x => ({ num: x.num, preis: parseInputNum(x.preis), waesche: parseInputNum(x.waesche), umsatz: parseInputNum(x.umsatz) }));
   const maxNum = rows.reduce((m, x) => Math.max(m, x.num), 0);
-  // neue Programme hinzufügen (Einstellungen + dieser Tag)
+  // neue Programme hinzufügen (nur wenn angehakt und plausibel)
   for (let n = settings.preise.length + 1; n <= maxNum; n++) {
     const x = rows.find(y => y.num === n);
-    if (x && r.addProg[n]) settings.preise.push(r2(x.preis || 0));
+    if (x && r.addProg[n] && priceSanity(x.preis, null).ok) settings.preise.push(r2(x.preis || 0));
   }
   saveSettings();
   // Tag auf benötigte Programmanzahl bringen
@@ -1934,35 +2073,42 @@ async function ocrApply() {
   // Preis aktualisieren
   Object.keys(r.priceUpd).forEach(k => {
     const i = +k - 1; const x = rows.find(y => y.num === +k);
-    if (r.priceUpd[k] && x && x.preis != null) { settings.preise[i] = r2(x.preis); if (i < day.preise.length) day.preise[i] = r2(x.preis); }
+    if (r.priceUpd[k] && x && x.preis != null && priceSanity(x.preis, num(settings.preise[i])).ok) { settings.preise[i] = r2(x.preis); if (i < day.preise.length) day.preise[i] = r2(x.preis); }
   });
   saveSettings();
-  // Ende-Zähler
-  rows.forEach(x => { const p = day.programme[x.num - 1]; if (p && x.waesche != null) p.ende = String(Math.round(x.waesche)); });
+  const fldSide = isStart ? 'start' : 'ende';
+  rows.forEach(x => { const p = day.programme[x.num - 1]; if (p && x.waesche != null) p[fldSide] = String(Math.round(x.waesche)); });
   const summe = parseInputNum(r.summe);
-  if (summe != null) day.kasse.ende = s2(summe);
-  const w = parseInputNum(r.waeschEnde);
-  if (w != null) day.waesche.ende = String(Math.round(w));
-  // Start vom vorherigen gespeicherten Tag
-  const prev = await ocrPrevDay(target);
+  if (summe != null) day.kasse[fldSide] = s2(summe);
+  const w = parseInputNum(r.waesch);
+  if (w != null) day.waesche[fldSide] = String(Math.round(w));
+  // Ende-Scan: Start vom vorherigen gespeicherten Tag, nur wenn Start noch leer (ein Start-Scan bleibt erhalten)
+  if (isStart) day.carryFrom = (r.date && validDateStr(r.date)) ? r.date : null;   // Start vom Vortags-Beleg
+  const prev = isStart ? null : await ocrPrevDay(target);
   let nStart = 0;
   if (prev) {
-    prev.day.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende)) { day.programme[i].start = p.ende; nStart++; } });
+    prev.day.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende) && !filled(day.programme[i].start)) { day.programme[i].start = p.ende; nStart++; } });
     // neues Programm, das es am Vortag noch nicht gab: Start = 0
     day.programme.forEach((p, i) => { if (i >= prev.day.programme.length && !filled(p.start)) { p.start = '0'; nStart++; } });
-    if (filled(prev.day.waesche.ende)) { day.waesche.start = prev.day.waesche.ende; nStart++; }
-    if (filled(prev.day.kasse.ende)) { day.kasse.start = prev.day.kasse.ende; nStart++; }
+    if (filled(prev.day.waesche.ende) && !filled(day.waesche.start)) { day.waesche.start = prev.day.waesche.ende; nStart++; }
+    if (filled(prev.day.kasse.ende) && !filled(day.kasse.start)) { day.kasse.start = prev.day.kasse.ende; nStart++; }
+    if (nStart && !day.carryFrom) day.carryFrom = prev.date;
   }
   await persist();
   savedList = await Storage.listDays();
   renderAll(); renderSavedDays(); renderSettings();
   ocrClose();
   showTab('tag'); showPage(0);
-  toast('Kassenbeleg vom ' + fmtDate(target) + ' übernommen' + (prev ? ' (Start vom ' + fmtDate(prev.date) + ')' : '') + (w == null ? '. Waschzählerstand bitte noch eintragen.' : '.'));
+  const sideTxt = isStart ? 'Start-Zähler' : 'Ende-Zähler';
+  const fromTxt = !isStart && prev && nStart ? ' (Start vom ' + fmtDate(prev.date) + ')' : '';
+  toast(sideTxt + ' vom Beleg' + (r.date && validDateStr(r.date) ? ' vom ' + fmtDate(r.date) : '') + ' in den ' + fmtDate(target) + ' übernommen' + fromTxt + (w == null ? '. Waschzählerstand ' + (isStart ? 'Start' : 'Ende') + ' bitte noch eintragen.' : '.'));
 }
 
-$('ocrBtn').addEventListener('click', () => $('ocrFile').click());
-$('ocrGalleryBtn').addEventListener('click', () => $('ocrGallery').click());
+function ocrPick(side, gallery) { ocrSide = side; $(gallery ? 'ocrGallery' : 'ocrFile').click(); }
+$('ocrStartCam').addEventListener('click', () => ocrPick('start', false));
+$('ocrStartGal').addEventListener('click', () => ocrPick('start', true));
+$('ocrEndeCam').addEventListener('click', () => ocrPick('ende', false));
+$('ocrEndeGal').addEventListener('click', () => ocrPick('ende', true));
 ['ocrFile', 'ocrGallery'].forEach(id => $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; ocrHandleFile(f); }));
 
 /* =====================================================================
