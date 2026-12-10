@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b5f7a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Tagesabrechnung">
+<title>Tagesabrechnung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<style>
+  :root{
+    --bg:#f2f5f7; --card:#fff; --pri:#0b5f7a; --pri2:#e3f1f6; --txt:#1c2b33; --mut:#5f7280;
+    --line:#d9e1e6; --ok:#1b7f3b; --okbg:#e3f5e8; --bad:#c62828; --badbg:#fde8e8; --warn:#b26a00;
+    --tap:48px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%;scroll-padding-top:190px}
+  body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;height:calc(44px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0;
+         display:flex;align-items:center;gap:10px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+  header h1{font-size:19px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .save-state{font-size:13px;opacity:.9;white-space:nowrap}
+  nav.tabs{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:calc(44px + env(safe-area-inset-top));z-index:19}
+  nav.tabs button{flex:1;border:0;background:none;padding:12px 4px;font-size:16px;font-weight:600;color:var(--mut);border-bottom:3px solid transparent;min-height:var(--tap)}
+  nav.tabs button.on{color:var(--pri);border-bottom-color:var(--pri)}
+  main{max-width:760px;margin:0 auto;padding:12px}
+  .card{background:var(--card);border-radius:14px;padding:14px;margin:0 0 14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .card h2{margin:0 0 10px;font-size:19px;color:var(--pri);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .card h2 .sum{font-size:17px;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .card h3{margin:14px 0 4px;font-size:16px;color:var(--pri)}
+  input,select{font:inherit;font-size:18px;color:var(--txt);border:1.5px solid #bfcbd2;border-radius:10px;padding:8px 10px;min-height:var(--tap);background:#fff;width:100%;min-width:0}
+  input:focus,select:focus{outline:3px solid #9fd0e0;border-color:var(--pri)}
+  input.num{text-align:right;font-variant-numeric:tabular-nums}
+  input[type=date]{font-size:18px}
+  button.btn{font:inherit;font-size:16px;font-weight:600;border:1.5px solid var(--pri);color:var(--pri);background:#fff;border-radius:10px;padding:8px 14px;min-height:var(--tap);cursor:pointer}
+  button.btn.pri{background:var(--pri);color:#fff}
+  button.btn.danger{border-color:var(--bad);color:var(--bad)}
+  button.btn:active{opacity:.7}
+  .lbl{font-size:13px;color:var(--mut);display:block;margin-bottom:3px}
+  .datebar{display:flex;gap:8px;align-items:center}
+  .datebar input{flex:1}
+  .datebar button{width:var(--tap);padding:0;font-size:22px}
+  .date-de{margin-top:6px;text-align:center;font-weight:600;color:var(--pri)}
+  .saved-days{margin-top:8px;display:flex;gap:8px;align-items:center}
+  .saved-days select{flex:1}
+
+  /* Seiten-Menue */
+  .pages{position:sticky;top:calc(93px + env(safe-area-inset-top));z-index:18;display:flex;gap:6px;overflow-x:auto;padding:8px 12px;margin:0 -12px 10px;background:var(--bg);
+         scrollbar-width:none;-webkit-overflow-scrolling:touch;border-bottom:1px solid var(--line)}
+  .pages::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;min-width:92px;border:1.5px solid #bfcbd2;background:#fff;border-radius:12px;padding:5px 10px;text-align:left;font:inherit;min-height:52px;color:var(--txt);cursor:pointer}
+  .chip .t{display:block;font-size:13px;font-weight:700;white-space:nowrap}
+  .chip .s{display:block;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+  .chip.on .s{color:#fff}
+  .chip .s.ok{color:var(--ok)} .chip .s.bad{color:var(--bad)}
+  .chip.on .s.ok,.chip.on .s.bad{color:#fff}
+  .pg{display:none}
+  .pg.on{display:block}
+  .pager{display:flex;gap:10px;margin:6px 0 18px}
+  .pager .btn{flex:1;min-height:56px;font-size:18px}
+  .pager .btn.hid{visibility:hidden}
+
+  table{width:100%;border-collapse:collapse}
+  th{font-size:13px;color:var(--mut);font-weight:600;text-align:right;padding:4px 4px}
+  th.l,td.l{text-align:left}
+  td{padding:5px 4px;text-align:right;font-variant-numeric:tabular-nums;vertical-align:middle}
+  tfoot td{border-top:2px solid var(--line);font-weight:700;padding-top:8px}
+  td.name{text-align:left;font-weight:600;white-space:nowrap}
+
+  .f{min-width:0}
+  .g2,.g3{display:grid;gap:8px;margin-top:8px;align-items:end}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  .item{border:1.5px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#fcfdfe}
+  .item .head{display:flex;gap:6px;align-items:end}
+  .item .head .f{flex:1}
+  .item .del{width:44px;min-height:var(--tap);border:0;background:none;color:var(--bad);font-size:26px;padding:0;flex:0 0 44px}
+  .res{margin-top:8px;font-size:14px;color:var(--mut);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+  .res b{color:var(--txt)}
+  .sums2{display:flex;gap:10px;margin-top:8px}
+  .sums2 div.b{flex:1;background:var(--pri2);border-radius:10px;padding:8px 10px}
+  .sums2 .t{font-size:13px;color:var(--mut)}
+  .sums2 .v{font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+
+  .prog{border:1.5px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#fcfdfe}
+  .prog .top{display:flex;justify-content:space-between;font-weight:700;margin-bottom:2px}
+  .prog .top .price{color:var(--mut);font-weight:600}
+  .prog .g3{grid-template-columns:1fr 1fr 1.1fr}
+  .prog .big{text-align:right;font-variant-numeric:tabular-nums}
+  .prog .big .a{font-size:13px;color:var(--mut)}
+  .prog .big .u{font-weight:800;font-size:18px}
+  .prog.warn input.ende{border-color:var(--bad);background:var(--badbg)}
+  .wmsg{color:var(--bad);font-size:14px;margin-top:4px}
+  .info{color:var(--warn);font-size:14px;margin-top:6px}
+  .cash td input{max-width:110px;margin-left:auto}
+  .cash tr.grp td{text-align:left;font-size:13px;color:var(--mut);font-weight:700;padding-top:10px}
+
+  .zs td{padding:7px 4px;border-bottom:1px solid var(--line)}
+  .zs tr.total td{font-weight:800;font-size:18px;background:var(--pri2)}
+  .zs tr.sub td:first-child{padding-left:18px;color:var(--mut)}
+  .diff-box{margin-top:12px;border-radius:12px;padding:12px;text-align:center}
+  .diff-box .t{font-size:15px}
+  .diff-box .v{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+  .diff-box.ok{background:var(--okbg);color:var(--ok)}
+  .diff-box.bad{background:var(--badbg);color:var(--bad)}
+  .diff-box.na{background:#eef1f3;color:var(--mut)}
+  .note{font-size:13px;color:var(--mut);margin-top:10px;line-height:1.35}
+  .ok{color:var(--ok)} .bad{color:var(--bad)}
+
+  .monat td,.monat th{padding:8px 4px}
+  .monat tr.sel td{background:#fff6d6}
+  .monat tbody tr{cursor:pointer}
+  .actions{display:flex;flex-wrap:wrap;gap:8px}
+  .actions .btn{flex:1 1 45%}
+  .actions .btn.full{flex:1 1 100%}
+  hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+  .row2{display:flex;gap:8px;align-items:end;margin-bottom:8px}
+  .row2 .f{flex:1}
+  .row2 .f:first-child{flex:2}
+  .row2 .del{width:44px;min-height:var(--tap);border:0;background:none;color:var(--bad);font-size:26px;padding:0}
+
+  .footbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:#fff;border-top:1px solid var(--line);
+           display:flex;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -2px 6px rgba(0,0,0,.06)}
+  .footbar div{flex:1;text-align:center}
+  .footbar .t{font-size:12px;color:var(--mut)}
+  .footbar .v{font-weight:800;font-size:18px;font-variant-numeric:tabular-nums}
+  .hidden{display:none!important}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:#1c2b33;color:#fff;
+         padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90%;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:.95}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tagesabrechnung</h1>
+  <span class="save-state" id="saveState"></span>
+</header>
+<nav class="tabs">
+  <button data-tab="tag" class="on">Tag</button>
+  <button data-tab="monat">Monat</button>
+  <button data-tab="mehr">Mehr</button>
+</nav>
+
+<main>
+<!-- ======================= TAG ======================= -->
+<section id="tab-tag">
+  <div class="card">
+    <div class="datebar">
+      <button class="btn" id="prevDay" aria-label="Vorheriger Tag">‹</button>
+      <input type="date" id="dateInput" aria-label="Datum" lang="de-CH">
+      <button class="btn" id="nextDay" aria-label="Nächster Tag">›</button>
+    </div>
+    <div class="date-de" id="dateDe"></div>
+    <div class="saved-days">
+      <span class="lbl" style="margin:0;white-space:nowrap">Gespeichert:</span>
+      <select id="savedDays" aria-label="Gespeicherte Tage"></select>
+    </div>
+    <div class="info hidden" id="hinweis"></div>
+  </div>
+
+  <nav class="pages" id="pageMenu" aria-label="Seiten"></nav>
+
+  <div id="pages">
+    <!-- 1 Programme -->
+    <section class="pg" data-pg="prog">
+      <div class="card">
+        <h2>Waschzählerstand gesamt <span class="sum" id="sumWaesche"></span></h2>
+        <div class="g3" style="grid-template-columns:1fr 1fr 1fr">
+          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="waStart" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="waEnde" inputmode="numeric" autocomplete="off"></div>
+          <div class="big f" style="text-align:right"><span class="lbl">Total Autos</span><b id="waTotal" style="font-size:22px"></b></div>
+        </div>
+        <div class="wmsg hidden" id="waWarn"></div>
+      </div>
+      <div class="card">
+        <h2>Kassen-Umsatzzähler <span class="sum" id="sumKasse"></span></h2>
+        <div class="g3">
+          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="kaStart" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="kaEnde" inputmode="decimal" autocomplete="off"></div>
+          <div class="f" style="text-align:right"><span class="lbl">Umsatz Waschstrasse</span><b id="waschUmsatz" style="font-size:20px"></b></div>
+        </div>
+        <div class="info hidden" id="kaInfo"></div>
+        <p class="note">Ende − Start = Umsatz Waschstrasse (Kommastellen erlaubt). Ohne Zähler wird die Summe der Programme P1–P9 verwendet.</p>
+      </div>
+      <div class="card">
+        <h2>Programme <span class="sum" id="sumProg"></span></h2>
+        <div id="progRows"></div>
+        <div class="actions"><button class="btn full" id="takePrev">Start von Vortag übernehmen</button></div>
+        <h3>Summe Programme</h3>
+        <table class="zs"><tbody id="progSum"></tbody></table>
+      </div>
+    </section>
+
+    <!-- 2 EC / Kreditkarte -->
+    <section class="pg" data-pg="ec">
+      <div class="card">
+        <h2>EC / Kreditkarte (Terminal)</h2>
+        <div class="g2">
+          <div class="f"><label class="lbl">EC Tagesumsatz Terminal (CHF)</label><input class="num" id="ecTerminal" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Transaktionen</label><input class="num" id="ecTrans" inputmode="numeric" autocomplete="off"></div>
+        </div>
+        <p class="note">Der Terminal-Total enthält das Trinkgeld, das mit Karte bezahlt wurde (Waschkarten und Zusatzartikel mit EC werden separat abgezogen). Ohne Eingabe wird der erwartete Wert verwendet.</p>
+      </div>
+      <div class="card">
+        <h2>Gesamte Trinkgeld <span class="sum" id="sumTrink"></span></h2>
+        <table class="zs"><tbody id="trinkBody"></tbody></table>
+        <p class="note">Trinkgeld ist kein Umsatz. Es wird auf den Seiten Programme, Waschkarten und Zusatzartikel erfasst.</p>
+      </div>
+      <div class="card">
+        <h2>EC-Kontrolle</h2>
+        <table class="zs"><tbody id="ecBody"></tbody></table>
+        <div class="diff-box" id="ecDiffBox"><div class="t">Differenz EC Fr. (Terminal − erwartet)</div><div class="v" id="ecDiffVal"></div></div>
+      </div>
+    </section>
+
+    <!-- 3 Bon -->
+    <section class="pg" data-pg="bon">
+      <div class="card">
+        <h2>Bon <span class="sum" id="sumBon"></span></h2>
+        <p class="note" style="margin:0 0 8px">Anzahl Bons pro Programm (gleiche Eingabe wie auf der Seite Programme).</p>
+        <table class="cash">
+          <thead><tr><th class="l">Programm</th><th>Anzahl Bon</th><th>Total CHF</th></tr></thead>
+          <tbody id="bonRows"></tbody>
+          <tfoot><tr><td class="l">Total</td><td id="bonAnzTot"></td><td id="bonTotTot"></td></tr></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4 Waschkarten -->
+    <section class="pg" data-pg="karten">
+      <div class="card">
+        <h2>Waschkarten <span class="sum" id="sumKarten"></span></h2>
+        <div class="f" style="margin-bottom:10px"><label class="lbl">Waschkarten Nr.</label><input id="kartenNr" inputmode="numeric" autocomplete="off" aria-label="Waschkarten Nr."></div>
+        <div id="kartenRows"></div>
+        <button class="btn" id="addKarte">+ Waschkarte</button>
+        <div class="sums2">
+          <div class="b"><div class="t">Total Bar</div><div class="v" id="kartenBar"></div></div>
+          <div class="b"><div class="t">Total EC / Kreditkarte</div><div class="v" id="kartenEc"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 Staubsauger -->
+    <section class="pg" data-pg="staub">
+      <div class="card">
+        <h2>Staubsauger <span class="sum" id="sumStaub"></span></h2>
+        <table class="cash">
+          <thead><tr><th class="l">Staubsauger Nr.</th><th>Umsatz CHF</th><th>Zählerstand</th></tr></thead>
+          <tbody id="staubRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6 Zusatzartikel -->
+    <section class="pg" data-pg="zusatz">
+      <div class="card">
+        <h2>Zusatzartikel &amp; Dienstleistungen <span class="sum" id="sumZusatz"></span></h2>
+        <div id="zusatzRows"></div>
+        <button class="btn" id="addZusatz">+ Artikel / Dienstleistung</button>
+        <div class="sums2">
+          <div class="b"><div class="t">Total Bar</div><div class="v" id="zusatzBar"></div></div>
+          <div class="b"><div class="t">Total EC / Kreditkarte</div><div class="v" id="zusatzEc"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7 Auszahlungen -->
+    <section class="pg" data-pg="ausz">
+      <div class="card">
+        <h2>Auszahlungen (Abzug) <span class="sum" id="sumAusz"></span></h2>
+        <div id="auszRows"></div>
+        <div class="actions">
+          <button class="btn" id="quickStaub">+ Abzug Staubsauger</button>
+          <button class="btn" id="quickKarten">+ Abzug alte Waschkarten</button>
+          <button class="btn full" id="addAusz">+ Auszahlung (frei)</button>
+        </div>
+        <p class="note">Auszahlung: Die Waschkarten, die nicht mehr gebraucht werden: retour Fr. Z. B. Abzug Staubsauger oder Abzug alte Waschkarten. Der Betrag wird vom Tagsumsatz Bar abgezogen.</p>
+      </div>
+    </section>
+
+    <!-- 8 Bargeld -->
+    <section class="pg" data-pg="bar">
+      <div class="card">
+        <h2>Bargeldzählung <span class="sum" id="sumBar"></span></h2>
+        <table class="cash">
+          <thead><tr><th class="l">Wert</th><th>Anzahl</th><th>Total</th></tr></thead>
+          <tbody id="cashRows"></tbody>
+          <tfoot>
+            <tr><td class="l">Noten</td><td></td><td id="cashNoten"></td></tr>
+            <tr><td class="l">Münzen</td><td></td><td id="cashMuenzen"></td></tr>
+            <tr><td class="l">Total Bar Fr.</td><td></td><td id="cashTotal"></td></tr></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- 9 Zusammenfassung -->
+    <section class="pg" data-pg="zus">
+      <div class="card" id="zusammenfassung">
+        <h2>Zusammenfassung <span class="sum" id="zusDatum"></span></h2>
+        <h3>Tagsumsatz</h3><table class="zs"><tbody id="zs1"></tbody></table>
+        <h3>Bar-Aufteilung</h3><table class="zs"><tbody id="zs2"></tbody></table>
+        <h3>EC Tagesumsatz</h3><table class="zs"><tbody id="zs4"></tbody></table>
+        <div class="diff-box" id="ecDiffBox2"><div class="t">Differenz EC Fr.</div><div class="v" id="ecDiffVal2"></div></div>
+        <h3>Bar Noten / Münz in Fr.</h3><table class="zs"><tbody id="zs5"></tbody></table>
+        <div class="diff-box" id="diffBox"><div class="t">Differenz Bar (gezählt − Tagsumsatz Bar)</div><div class="v" id="diffVal"></div></div>
+        <h3>Bemerkungen</h3>
+        <textarea id="bemerk" rows="4" aria-label="Bemerkungen" style="font:inherit;font-size:17px;width:100%;border:1.5px solid #bfcbd2;border-radius:10px;padding:8px 10px"></textarea>
+        <p class="note">Formeln: Tagsumsatz = Waschstrasse (Kassenzähler Ende − Start) + Waschkarten + Zusatzartikel + Staubsauger. − EC = EC Tagesumsatz (Terminal, inkl. Trinkgeld) + Waschkarten EC + Zusatzartikel EC. Tagsumsatz Bar = Tagsumsatz − Bon − EC − Abzug. Differenz Bar = Total Bar gezählt − Tagsumsatz Bar. Differenz EC = Terminal − (EC Programme + Gesamte Trinkgeld). Trinkgeld ist kein Umsatz.</p>
+        <hr>
+        <div class="actions">
+          <button class="btn pri full" id="pdfBtn">PDF erstellen</button>
+          <button class="btn" id="csvDay">Tag als CSV</button>
+          <button class="btn danger" id="delDay">Tag löschen</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<!-- ======================= MONAT ======================= -->
+<section id="tab-monat" class="hidden">
+  <div class="card">
+    <h2>Monatsübersicht</h2>
+    <input type="month" id="monthInput" aria-label="Monat">
+    <div style="overflow-x:auto;margin-top:10px">
+    <table class="monat">
+      <thead><tr><th class="l">Tag</th><th>Tagesumsatz</th><th>Bar</th><th>EC</th><th>Trinkgeld</th><th>Diff. Bar</th><th>Diff. EC</th></tr></thead>
+      <tbody id="monatBody"></tbody>
+      <tfoot id="monatFoot"></tfoot>
+    </table>
+    </div>
+    <p class="note">Bar = Tagsumsatz Bar, EC = EC-Abzug (Terminal + Waschkarten + Zusatzartikel), Trinkgeld = Gesamte Trinkgeld. Antippen eines Tages öffnet die Tagesabrechnung.</p>
+    <div class="actions" style="margin-top:10px"><button class="btn" id="csvMonth">Monat als CSV</button></div>
+  </div>
+</section>
+
+<!-- ======================= MEHR ======================= -->
+<section id="tab-mehr" class="hidden">
+  <div class="card">
+    <h2>Name (Kopf des PDF)</h2>
+    <input id="nameInput" autocomplete="off" aria-label="Name">
+  </div>
+  <div class="card">
+    <h2>Preise Programme</h2>
+    <table class="cash"><tbody id="preisRows"></tbody></table>
+    <p class="note">Ein neuer Preis gilt für den geöffneten Tag und für neue Tage. Frühere gespeicherte Tage behalten ihre Preise.</p>
+  </div>
+  <div class="card">
+    <h2>Vorlage Zusatzartikel</h2>
+    <div id="artikelRows"></div>
+    <button class="btn" id="addArtikel">+ Artikel</button>
+    <p class="note">Diese Artikel erscheinen bei jedem neuen Tag. Bereits gespeicherte Tage bleiben unverändert.</p>
+  </div>
+  <div class="card">
+    <h2>Vorlage Waschkarten (Wert)</h2>
+    <div id="kartenWerteRows"></div>
+    <button class="btn" id="addKartenWert">+ Wert</button>
+  </div>
+  <div class="card">
+    <h2>Sicherung (Daten)</h2>
+    <div class="actions">
+      <button class="btn pri" id="exportJson">Alle Daten exportieren (JSON)</button>
+      <button class="btn" id="importJson">Daten importieren (JSON)</button>
+    </div>
+    <input type="file" id="importFile" accept="application/json,.json" class="hidden">
+    <p class="note">Die Daten sind in Version 1 nur auf diesem Gerät gespeichert (Browser-Speicher). Bitte regelmässig eine Sicherung exportieren. Die Cloud-Speicherung kommt später.</p>
+    <p class="note" id="storageInfo"></p>
+  </div>
+</section>
+</main>
+
+<div class="footbar" id="footbar">
+  <div><div class="t">Tagesumsatz</div><div class="v" id="fbUmsatz"></div></div>
+  <div><div class="t">Differenz Bar</div><div class="v" id="fbDiff"></div></div>
+  <div><div class="t">Differenz EC</div><div class="v" id="fbEcDiff"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="jspdf.umd.min.js"></script>
+<script>
+'use strict';
+/* =====================================================================
+   KONSTANTEN
+   ===================================================================== */
+const DEFAULT_PREISE = [14.50, 17.50, 18.50, 19.50, 26.50, 28.50, 5.00, 20.00, 5.00];
+const DEFAULT_ARTIKEL = [
+  { name: 'Maske', nr: 'PM 30', wert: '18.50' },
+  { name: 'Auto-Vignette', nr: '', wert: '40.00' },
+  { name: 'VignetteEX', nr: '131612', wert: '7.00' },
+  { name: 'Basic Fahrzeugreinigung', nr: '', wert: '88.00' },
+  { name: 'Prinz Fahrzeugreinigung', nr: '', wert: '118.00' }
+];
+const DEFAULT_KARTEN_WERTE = ['100', '200', '300', '300'];
+const NOTEN = [1000, 200, 100, 50, 20, 10];
+const MUENZEN = [5, 2, 1, 0.5, 0.2, 0.1, 0.05];
+const DENOM = NOTEN.concat(MUENZEN);
+const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
+const LS_SETTINGS = 'wsabr.settings';
+const DAY_VERSION = 2;
+
+/* =====================================================================
+   SPEICHER-SCHICHT  (später: durch Supabase ersetzen, gleiche Funktionen)
+   Alle Funktionen geben Promises zurück, damit ein Cloud-Adapter passt.
+   ===================================================================== */
+const Storage = {
+  async saveDay(date, data) { localStorage.setItem(LS_DAY + date, JSON.stringify(data)); },
+  async loadDay(date) { const raw = localStorage.getItem(LS_DAY + date); return raw ? JSON.parse(raw) : null; },
+  async deleteDay(date) { localStorage.removeItem(LS_DAY + date); },
+  async listDays() {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LS_DAY)) out.push(k.slice(LS_DAY.length));
+    }
+    return out.sort();
+  },
+  async loadSettings() { const raw = localStorage.getItem(LS_SETTINGS); return raw ? JSON.parse(raw) : null; },
+  async saveSettings(s) { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); }
+};
+
+/* =====================================================================
+   HILFSFUNKTIONEN
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const q = (s) => document.querySelector(s);
+const qa = (s) => Array.from(document.querySelectorAll(s));
+
+// "14,50" / "14.50" / "1'234.50" → Zahl. Leer/ungültig → 0
+function num(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  if (v == null) return 0;
+  let s = String(v).trim().replace(/[’'\s]/g, '');
+  if (!s) return 0;
+  s = s.replace(',', '.');
+  const n = parseFloat(s);
+  return isFinite(n) ? n : 0;
+}
+const filled = (v) => String(v == null ? '' : v).trim() !== '';
+const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const s2 = (n) => num(n).toFixed(2);
+function fmt(n) {           // 1234.5 → "1'234.50"
+  n = r2(n);
+  const neg = n < 0;
+  const [a, b] = Math.abs(n).toFixed(2).split('.');
+  return (neg ? '−' : '') + a.replace(/\B(?=(\d{3})+(?!\d))/g, "'") + '.' + b;
+}
+const denomKey = (d) => d.toFixed(2);
+const denomLabel = (d) => (d >= 1 ? String(d) + '.–' : d.toFixed(2));
+const pad = (n) => String(n).padStart(2, '0');
+function todayStr() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function shiftDate(iso, days) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+}
+function fmtDate(iso) { const [y, m, d] = iso.split('-'); return d + '.' + m + '.' + y; }
+const WD_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+function wdIdx(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getDay(); }
+const weekday = (iso) => WD_SHORT[wdIdx(iso)];
+
+/* =====================================================================
+   EINSTELLUNGEN & TAGES-DATENMODELL (Version 2)
+   ===================================================================== */
+let settings = {
+  preise: DEFAULT_PREISE.slice(),
+  artikel: DEFAULT_ARTIKEL.map(a => Object.assign({}, a)),
+  kartenWerte: DEFAULT_KARTEN_WERTE.slice(),
+  name: 'Ayoub W'
+};
+
+const emptyProg = () => ({ start: '', ende: '', ecAnz: '', trink: '', bonAnz: '' });
+const emptyKarte = (wert) => ({ wert: wert == null ? '' : String(wert), barAnz: '', ecAnz: '', trink: '' });
+const emptyZusatz = (a) => ({ name: a ? a.name : '', nr: a ? a.nr : '', wert: a ? a.wert : '', barAnz: '', ecAnz: '', trink: '' });
+
+function emptyDay(date) {
+  return {
+    v: DAY_VERSION, date,
+    staub: Array.from({ length: 5 }, () => ({ umsatz: '', zaehler: '' })),
+    karten: settings.kartenWerte.map(emptyKarte),
+    zusatz: settings.artikel.map(emptyZusatz),
+    kartenNr: '',
+    waesche: { start: '', ende: '' },
+    kasse: { start: '', ende: '' },
+    programme: Array.from({ length: 9 }, emptyProg),
+    preise: settings.preise.slice(),
+    ec: { terminal: '', transaktionen: '' },
+    auszahlungen: [],
+    bargeld: {},
+    bemerkungen: '',
+    hinweis: '',
+    updatedAt: null
+  };
+}
+
+// Version 1 (erste App-Version) → Version 2. Best effort, nie ein Absturz.
+function migrateV1(d, date) {
+  const n = emptyDay(date);
+  const arr = (x) => Array.isArray(x) ? x : [];
+  n.staub = Array.from({ length: 5 }, (_, i) => ({ umsatz: arr(d.staubsauger)[i] || '', zaehler: '' }));
+  n.kartenNr = (arr(d.waschkarten).find(r => r && r.nr) || {}).nr || '';
+  n.karten = arr(d.waschkarten).map(r => ({
+    wert: r.betrag || '',
+    barAnz: (r.zahlung === 'ec') ? '' : '1', ecAnz: (r.zahlung === 'ec') ? '1' : '', trink: ''
+  }));
+  n.zusatz = arr(d.zusatz).map(r => ({
+    name: r.text || '', nr: '', wert: r.betrag || '',
+    barAnz: (r.zahlung === 'ec') ? '' : '1', ecAnz: (r.zahlung === 'ec') ? '1' : '', trink: ''
+  }));
+  n.programme = Array.from({ length: 9 }, (_, i) => {
+    const p = arr(d.programme)[i] || {};
+    return Object.assign(emptyProg(), { start: p.start || '', ende: p.ende || '' });
+  });
+  const ecSum = arr(d.ec).reduce((s, r) => s + num(r && r.betrag), 0);
+  if (ecSum) n.ec.terminal = s2(ecSum);
+  if (arr(d.ec).length) n.ec.transaktionen = String(arr(d.ec).length);
+  const bonSum = arr(d.bons).reduce((s, r) => s + num(r && r.betrag), 0);
+  if (bonSum) n.auszahlungen.push({ text: 'Bons (aus Version 1)', betrag: s2(bonSum) });
+  if (num(d.retour)) n.auszahlungen.push({ text: 'Retourniertes Geld', betrag: s2(d.retour) });
+  n.bargeld = (d.bargeld && typeof d.bargeld === 'object') ? d.bargeld : {};
+  if (Array.isArray(d.preise) && d.preise.length === 9) n.preise = d.preise.slice();
+  n.hinweis = 'Aus Version 1 übernommen. Bitte EC / Kreditkarte und Bon pro Programm prüfen.';
+  n.updatedAt = d.updatedAt || null;
+  return n;
+}
+
+function normalizeDay(d, date) {
+  if (!d || typeof d !== 'object') return emptyDay(date);
+  if (d.v !== DAY_VERSION) d = migrateV1(d, date);
+  const out = Object.assign(emptyDay(date), d);
+  out.date = date;
+  const a = (x) => Array.isArray(x) ? x : [];
+  out.staub = Array.from({ length: 5 }, (_, i) => Object.assign({ umsatz: '', zaehler: '' }, a(out.staub)[i]));
+  out.programme = Array.from({ length: 9 }, (_, i) => Object.assign(emptyProg(), a(out.programme)[i]));
+  out.karten = a(out.karten).map(r => Object.assign(emptyKarte(), r));
+  out.zusatz = a(out.zusatz).map(r => Object.assign(emptyZusatz(), r));
+  out.auszahlungen = a(out.auszahlungen).map(r => Object.assign({ text: '', betrag: '' }, r));
+  out.waesche = Object.assign({ start: '', ende: '' }, out.waesche);
+  out.kasse = Object.assign({ start: '', ende: '' }, out.kasse);
+  if (!out.kartenNr) out.kartenNr = (out.karten.find(r => r && r.nr) || {}).nr || '';
+  out.bemerkungen = out.bemerkungen || '';
+  out.ec = Object.assign({ terminal: '', transaktionen: '' }, out.ec);
+  if (!out.bargeld || typeof out.bargeld !== 'object') out.bargeld = {};
+  if (!Array.isArray(out.preise) || out.preise.length !== 9) out.preise = settings.preise.slice();
+  return out;
+}
+
+/* =====================================================================
+   BERECHNUNG  (alle Formeln hier)
+   ===================================================================== */
+function calc(d) {
+  const preise = d.preise;
+  const sumBy = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+
+  // Staubsauger: Summe Umsatz
+  const staub = r2(sumBy(d.staub, r => num(r.umsatz)));
+
+  // Waschkarten / Zusatzartikel: Total Bar = Anzahl Bar × Wert, Total EC = Anzahl EC × Wert
+  const rowCalc = (r) => {
+    const w = num(r.wert), ba = num(r.barAnz), ea = num(r.ecAnz);
+    return { barAnz: ba, ecAnz: ea, barTot: r2(ba * w), ecTot: r2(ea * w), trink: num(r.trink) };
+  };
+  const karten = d.karten.map(rowCalc), zusatz = d.zusatz.map(rowCalc);
+  const sumRows = (rows) => ({
+    barAnz: sumBy(rows, r => r.barAnz), ecAnz: sumBy(rows, r => r.ecAnz),
+    barTot: r2(sumBy(rows, r => r.barTot)), ecTot: r2(sumBy(rows, r => r.ecTot)), trink: r2(sumBy(rows, r => r.trink))
+  });
+  const kSum = sumRows(karten), zSum = sumRows(zusatz);
+
+  // Programme: Anzahl = Ende − Start; Total = Anzahl × Preis; EC/Bon Total = Anzahl × Preis; Bar = Total − EC − Bon
+  const rows = d.programme.map((p, i) => {
+    const hasS = filled(p.start), hasE = filled(p.ende);
+    const anzahl = (hasS && hasE) ? num(p.ende) - num(p.start) : 0;
+    const preis = num(preise[i]);
+    const ecAnz = num(p.ecAnz), bonAnz = num(p.bonAnz);
+    const total = r2(anzahl * preis), ecTot = r2(ecAnz * preis), bonTot = r2(bonAnz * preis);
+    return { anzahl, preis, total, ecAnz, ecTot, bonAnz, bonTot, trink: num(p.trink), bar: r2(total - ecTot - bonTot),
+             warn: hasS && hasE && anzahl < 0 };
+  });
+  const prog = {
+    rows, anzahl: sumBy(rows, r => r.anzahl), total: r2(sumBy(rows, r => r.total)),
+    ecAnz: sumBy(rows, r => r.ecAnz), ecTot: r2(sumBy(rows, r => r.ecTot)),
+    bonAnz: sumBy(rows, r => r.bonAnz), bonTot: r2(sumBy(rows, r => r.bonTot)),
+    trink: r2(sumBy(rows, r => r.trink)), bar: r2(sumBy(rows, r => r.bar))
+  };
+
+  // Kassen-Umsatzzähler: Waschstrasse-Umsatz = Ende − Start (sonst Summe P1–P9)
+  const kasseHas = filled(d.kasse.start) && filled(d.kasse.ende);
+  const kasseDiff = kasseHas ? r2(num(d.kasse.ende) - num(d.kasse.start)) : 0;
+  const waschstrasse = kasseHas ? kasseDiff : prog.total;
+  const kasseCheck = kasseHas && Math.abs(kasseDiff - prog.total) > 0.005;   // nur Hinweis
+
+  // Waschzählerstand gesamt
+  const waHas = filled(d.waesche.start) && filled(d.waesche.ende);
+  const waAnzahl = waHas ? num(d.waesche.ende) - num(d.waesche.start) : 0;
+
+  // Auszahlungen (Abzug)
+  const abzug = r2(sumBy(d.auszahlungen, r => num(r.betrag)));
+
+  // Bargeld (Noten / Münzen getrennt)
+  const bargeld = {}; let noten = 0, muenzen = 0;
+  DENOM.forEach(dn => {
+    const v = num(d.bargeld[denomKey(dn)]) * dn; bargeld[denomKey(dn)] = r2(v);
+    if (dn >= 10) noten += v; else muenzen += v;
+  });
+  noten = r2(noten); muenzen = r2(muenzen);
+  const barGezaehlt = r2(noten + muenzen);
+
+  // Tagesumsatz
+  const kartenTot = r2(kSum.barTot + kSum.ecTot), zusatzTot = r2(zSum.barTot + zSum.ecTot);
+  const tagesumsatz = r2(waschstrasse + kartenTot + zusatzTot + staub);
+  const bon = prog.bonTot;
+
+  // EC: Terminal enthält Programm-EC + Trinkgeld. Waschkarten-/Zusatzartikel-EC kommen separat dazu.
+  const trinkTotal = r2(prog.trink + kSum.trink + zSum.trink);          // "Gesamte Trinkgeld" (kein Umsatz)
+  const ecErwartet = r2(prog.ecTot + trinkTotal);
+  const ecTerminalEntered = filled(d.ec.terminal);
+  const ecTerminal = ecTerminalEntered ? num(d.ec.terminal) : ecErwartet;  // "EC Tagesumsatz"
+  const ecDiff = ecTerminalEntered ? r2(ecTerminal - ecErwartet) : null;   // Differenz EC Fr.
+  const ecAbzug = r2(ecTerminal + kSum.ecTot + zSum.ecTot);                // "- EC"
+
+  const tagesumsatzBar = r2(tagesumsatz - bon - ecAbzug - abzug);
+  const differenz = r2(barGezaehlt - calcBarSoll({ tagesumsatzBar }));
+
+  // Bar-Aufteilung
+  const barAnteile = { wasch: r2(waschstrasse - prog.ecTot - trinkTotal - bon), karten: kSum.barTot, zusatz: zSum.barTot, staub };
+  const barVorAbzug = r2(barAnteile.wasch + barAnteile.karten + barAnteile.zusatz + barAnteile.staub);
+
+  return { staub, karten, zusatz, kSum, zSum, kartenTot, zusatzTot, prog, kasseHas, kasseDiff, kasseCheck, waschstrasse,
+           waHas, waAnzahl, abzug, bargeld, noten, muenzen, barGezaehlt, tagesumsatz, bon,
+           trinkTotal, ecErwartet, ecTerminalEntered, ecTerminal, ecDiff, ecAbzug,
+           tagesumsatzBar, barAnteile, barVorAbzug, differenz,
+           ecTrans: filled(d.ec.transaktionen) ? num(d.ec.transaktionen) : prog.ecAnz, bonAnz: prog.bonAnz };
+}
+
+// >>> EINZIGE STELLE FÜR DIE BAR-SOLL-FORMEL <<<
+// Bar Soll = Tagesumsatz Bar (= Tagesumsatz − Bon − EC − Auszahlungen). Differenz Bar = Bar gezählt − Bar Soll.
+function calcBarSoll({ tagesumsatzBar }) {
+  return r2(tagesumsatzBar);
+}
+
+/* =====================================================================
+   ZUSTAND / SPEICHERN
+   ===================================================================== */
+let currentDate = todayStr();
+let day = null;
+let savedList = [];
+let currentPage = 0;
+
+function isDayEmpty(d) {
+  const anyKarten = filled(d.kartenNr) || d.karten.some(r => filled(r.barAnz) || filled(r.ecAnz) || filled(r.trink));
+  const anyZusatz = d.zusatz.some(r => filled(r.barAnz) || filled(r.ecAnz) || filled(r.trink));
+  return !(d.staub.some(r => filled(r.umsatz) || filled(r.zaehler)) || anyKarten || anyZusatz ||
+    filled(d.waesche.start) || filled(d.waesche.ende) || filled(d.kasse.start) || filled(d.kasse.ende) || filled(d.bemerkungen) ||
+    d.programme.some(p => filled(p.start) || filled(p.ende) || filled(p.ecAnz) || filled(p.trink) || filled(p.bonAnz)) ||
+    filled(d.ec.terminal) || filled(d.ec.transaktionen) ||
+    d.auszahlungen.some(r => filled(r.text) || filled(r.betrag)) || Object.values(d.bargeld).some(filled));
+}
+
+async function persist() {
+  if (!day) return;
+  day.updatedAt = new Date().toISOString();
+  try {
+    if (isDayEmpty(day)) await Storage.deleteDay(currentDate);
+    else await Storage.saveDay(currentDate, day);
+    $('saveState').textContent = '✓ gespeichert';
+  } catch (e) {
+    $('saveState').textContent = '⚠ nicht gespeichert';
+  }
+  savedList = await Storage.listDays();
+  renderSavedDays();
+}
+function onChange() { persist(); recalc(); }
+
+/* =====================================================================
+   DOM-HELFER
+   ===================================================================== */
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  (Array.isArray(children) ? children : [children]).forEach(c => e.append(c));
+  return e;
+}
+function numInput(value, oninput, extra = {}) {
+  const i = el('input', Object.assign({ type: 'text', inputmode: 'decimal', class: 'num', placeholder: '', autocomplete: 'off' }, extra));
+  i.value = value == null ? '' : value;
+  i.addEventListener('input', () => oninput(i.value, i));
+  i.addEventListener('focus', () => i.select());
+  return i;
+}
+function intInput(value, oninput, extra = {}) { return numInput(value, oninput, Object.assign({ inputmode: 'numeric' }, extra)); }
+function textInput(value, oninput, extra = {}) {
+  const i = el('input', Object.assign({ type: 'text', autocomplete: 'off' }, extra));
+  i.value = value == null ? '' : value;
+  i.addEventListener('input', () => oninput(i.value));
+  return i;
+}
+const fld = (label, input, cls = 'f') => el('div', { class: cls }, [el('label', { class: 'lbl' }, label), input]);
+const delBtn = (fn) => { const b = el('button', { class: 'del', type: 'button', 'aria-label': 'Zeile löschen' }, '×'); b.addEventListener('click', fn); return b; };
+
+/* =====================================================================
+   RENDERING (Eingabe-Seiten)
+   ===================================================================== */
+function renderAll() {
+  $('dateInput').value = currentDate;
+  $('dateDe').textContent = WD_LONG[wdIdx(currentDate)] + ', ' + fmtDate(currentDate);
+  $('hinweis').textContent = day.hinweis || '';
+  $('hinweis').classList.toggle('hidden', !day.hinweis);
+  $('waStart').value = day.waesche.start; $('waEnde').value = day.waesche.ende;
+  $('ecTerminal').value = day.ec.terminal; $('ecTrans').value = day.ec.transaktionen;
+  $('kaStart').value = day.kasse.start; $('kaEnde').value = day.kasse.ende;
+  $('kartenNr').value = day.kartenNr; $('bemerk').value = day.bemerkungen;
+  renderProgramme(); renderBon(); renderKarten(); renderStaub(); renderZusatz(); renderAusz(); renderCash();
+  recalc();
+}
+
+function renderProgramme() {
+  const c = $('progRows'); c.innerHTML = '';
+  day.programme.forEach((p, i) => {
+    const box = el('div', { class: 'prog', 'data-prog': i });
+    box.append(el('div', { class: 'top' }, [el('span', {}, 'P' + (i + 1)), el('span', { class: 'price' }, fmt(num(day.preise[i])) + ' CHF')]));
+    box.append(el('div', { class: 'g3' }, [
+      fld('Zähler Start', intInput(p.start, v => { p.start = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Start', 'data-start': i })),
+      fld('Zähler Ende', intInput(p.ende, v => { p.ende = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Ende', 'data-ende': i, class: 'num ende' })),
+      el('div', { class: 'big' }, [el('div', { class: 'a', 'data-anzahl': i }), el('div', { class: 'u', 'data-umsatz': i })])
+    ]));
+    box.append(el('div', { class: 'g3' }, [
+      fld('EC / Kreditk. Anz.', intInput(p.ecAnz, v => { p.ecAnz = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' EC Anzahl', 'data-pec': i })),
+      fld('Trinkgeld CHF', numInput(p.trink, v => { p.trink = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Trinkgeld', 'data-ptr': i })),
+      fld('Bon Anzahl', intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Bon Anzahl', 'data-pbon': i }))
+    ]));
+    box.append(el('div', { class: 'res', 'data-pres': i }));
+    box.append(el('div', { class: 'wmsg hidden', 'data-warn': i }, 'Ende ist kleiner als Start!'));
+    c.append(box);
+  });
+}
+function syncBon(i, src) { qa('[data-pbon="' + i + '"]').forEach(x => { if (x !== src) x.value = day.programme[i].bonAnz; }); }
+
+function renderBon() {
+  const c = $('bonRows'); c.innerHTML = '';
+  day.programme.forEach((p, i) => {
+    c.append(el('tr', {}, [
+      el('td', { class: 'name' }, 'P' + (i + 1) + ' · ' + fmt(num(day.preise[i]))),
+      el('td', {}, intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'Bon P' + (i + 1), 'data-pbon': i })),
+      el('td', { 'data-bontot': i }, '')
+    ]));
+  });
+}
+
+function itemCard(list, i, kind) {
+  const r = list[i];
+  const rerender = kind === 'karte' ? renderKarten : renderZusatz;
+  const head = el('div', { class: 'head' });
+  if (kind === 'karte') {
+    head.append(fld('Wert CHF', numInput(r.wert, v => { r.wert = v; onChange(); }, { 'aria-label': 'Wert' })));
+    head.append(fld('Trinkgeld CHF', numInput(r.trink, v => { r.trink = v; onChange(); }, { 'aria-label': 'Trinkgeld' })));
+  } else head.append(fld('Artikel / Dienstleistung', textInput(r.name, v => { r.name = v; persist(); }, { 'aria-label': 'Artikel' })));
+  head.append(delBtn(() => { list.splice(i, 1); rerender(); onChange(); }));
+  const box = el('div', { class: 'item', 'data-item': kind + i }, [head]);
+  if (kind === 'karte') {
+    box.append(el('div', { class: 'g3' }, [
+      fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl' })),
+      fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl' })), el('div')]));
+    box.append(el('div', { class: 'res', 'data-res': kind + i }));
+    return box;
+  }
+  const wertF = fld('Wert CHF', numInput(r.wert, v => { r.wert = v; onChange(); }, { 'aria-label': 'Wert' }));
+  const trF = fld('Trinkgeld CHF', numInput(r.trink, v => { r.trink = v; onChange(); }, { 'aria-label': 'Trinkgeld' }));
+  box.append(el('div', { class: 'g3' }, [fld('Artikel-Nr.', textInput(r.nr, v => { r.nr = v; persist(); }, { 'aria-label': 'Artikel-Nr.' })), wertF, trF]));
+  box.append(el('div', { class: 'g3' }, [
+    fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl' })),
+    fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl' })),
+    el('div')
+  ]));
+  box.append(el('div', { class: 'res', 'data-res': kind + i }));
+  return box;
+}
+function renderKarten() { const c = $('kartenRows'); c.innerHTML = ''; day.karten.forEach((_, i) => c.append(itemCard(day.karten, i, 'karte'))); }
+function renderZusatz() { const c = $('zusatzRows'); c.innerHTML = ''; day.zusatz.forEach((_, i) => c.append(itemCard(day.zusatz, i, 'zusatz'))); }
+
+function renderStaub() {
+  const st = $('staubRows'); st.innerHTML = '';
+  day.staub.forEach((r, i) => st.append(el('tr', {}, [
+    el('td', { class: 'name' }, 'Staubsauger ' + (i + 1)),
+    el('td', {}, numInput(r.umsatz, v => { r.umsatz = v; onChange(); }, { 'aria-label': 'Staubsauger ' + (i + 1) + ' Umsatz', 'data-staub': i })),
+    el('td', {}, intInput(r.zaehler, v => { r.zaehler = v; persist(); }, { 'aria-label': 'Staubsauger ' + (i + 1) + ' Zählerstand', 'data-szaehler': i }))
+  ])));
+}
+
+function renderAusz() {
+  const c = $('auszRows'); c.innerHTML = '';
+  day.auszahlungen.forEach((r, i) => {
+    c.append(el('div', { class: 'row2' }, [
+      fld('Beschreibung', textInput(r.text, v => { r.text = v; persist(); }, { 'aria-label': 'Beschreibung' })),
+      fld('Betrag CHF', numInput(r.betrag, v => { r.betrag = v; onChange(); }, { 'aria-label': 'Betrag' })),
+      delBtn(() => { day.auszahlungen.splice(i, 1); renderAusz(); onChange(); })
+    ]));
+  });
+}
+
+function renderCash() {
+  const c = $('cashRows'); c.innerHTML = '';
+  const addGroup = (title, arr) => {
+    c.append(el('tr', { class: 'grp' }, el('td', { colspan: 3 }, title)));
+    arr.forEach(dn => {
+      const k = denomKey(dn);
+      c.append(el('tr', {}, [
+        el('td', { class: 'name' }, denomLabel(dn)),
+        el('td', {}, intInput(day.bargeld[k], v => { day.bargeld[k] = v; onChange(); }, { 'aria-label': 'Anzahl ' + denomLabel(dn), 'data-denom': k })),
+        el('td', { 'data-denomsub': k }, '')
+      ]));
+    });
+  };
+  addGroup('Noten', NOTEN); addGroup('Münzen', MUENZEN);
+}
+
+function renderSavedDays() {
+  const s = $('savedDays'); s.innerHTML = '';
+  s.append(el('option', { value: '' }, savedList.length ? savedList.length + ' Tage gespeichert – wählen …' : 'noch keine Tage gespeichert'));
+  savedList.slice().reverse().forEach(d => s.append(el('option', { value: d }, weekday(d) + ' ' + fmtDate(d))));
+  s.value = savedList.includes(currentDate) ? currentDate : '';
+}
+
+/* =====================================================================
+   SEITEN-MENUE
+   ===================================================================== */
+const PAGES = [
+  { id: 'prog',   name: 'Programme',       sub: c => fmt(c.waschstrasse) },
+  { id: 'ec',     name: 'EC / Kreditkarte', sub: c => fmt(c.ecTerminal) },
+  { id: 'bon',    name: 'Bon',             sub: c => fmt(c.bon) },
+  { id: 'karten', name: 'Waschkarten',     sub: c => fmt(c.kartenTot) },
+  { id: 'staub',  name: 'Staubsauger',     sub: c => fmt(c.staub) },
+  { id: 'zusatz', name: 'Zusatzartikel',   sub: c => fmt(c.zusatzTot) },
+  { id: 'ausz',   name: 'Auszahlungen',    sub: c => fmt(c.abzug) },
+  { id: 'bar',    name: 'Bargeld',         sub: c => fmt(c.barGezaehlt) },
+  { id: 'zus',    name: 'Zusammenfassung', sub: c => fmt(c.differenz), cls: c => Math.abs(c.differenz) < 0.005 ? 'ok' : 'bad' }
+];
+function buildPageMenu() {
+  const m = $('pageMenu'); m.innerHTML = '';
+  PAGES.forEach((p, i) => {
+    const b = el('button', { class: 'chip', type: 'button', 'data-chip': i }, [
+      el('span', { class: 't' }, (i + 1) + ' · ' + p.name), el('span', { class: 's', 'data-chipsub': i })
+    ]);
+    b.addEventListener('click', () => showPage(i));
+    m.append(b);
+  });
+  qa('.pg').forEach((sec, i) => {
+    const prev = el('button', { class: 'btn', type: 'button', 'data-nav': 'prev' }, '‹ Zurück');
+    const next = el('button', { class: 'btn pri', type: 'button', 'data-nav': 'next' }, 'Weiter ›');
+    if (i === 0) prev.classList.add('hid');
+    if (i === PAGES.length - 1) next.classList.add('hid');
+    prev.addEventListener('click', () => showPage(i - 1)); next.addEventListener('click', () => showPage(i + 1));
+    sec.append(el('div', { class: 'pager' }, [prev, next]));
+  });
+}
+function showPage(i) {
+  i = Math.max(0, Math.min(PAGES.length - 1, i));
+  currentPage = i;
+  qa('.pg').forEach((sec, k) => sec.classList.toggle('on', k === i));
+  qa('.chip').forEach((b, k) => b.classList.toggle('on', k === i));
+  const m = $('pageMenu'), chip = q('.chip[data-chip="' + i + '"]');
+  if (chip) m.scrollLeft = chip.offsetLeft - (m.clientWidth - chip.offsetWidth) / 2;
+  window.scrollTo(0, 0);
+}
+
+/* =====================================================================
+   RECALC: nur berechnete Felder aktualisieren (Fokus bleibt erhalten)
+   ===================================================================== */
+const setT = (sel, t) => { const e = q(sel); if (e) e.textContent = t; };
+const diffCls = (v) => (v === null ? 'na' : (Math.abs(v) < 0.005 ? 'ok' : 'bad'));
+
+function kvRows(rows) {
+  return rows.map(([l, v, cls]) => '<tr class="' + (cls || '') + '"><td class="l">' + l + '</td><td>' + (typeof v === 'number' ? fmt(v) : v) + '</td></tr>').join('');
+}
+
+function recalc() {
+  const c = calc(day);
+  // Programme
+  c.prog.rows.forEach((p, i) => {
+    setT('[data-anzahl="' + i + '"]', 'Anzahl: ' + p.anzahl);
+    setT('[data-umsatz="' + i + '"]', fmt(p.total));
+    q('[data-pres="' + i + '"]').innerHTML = '<span>EC <b>' + fmt(p.ecTot) + '</b></span><span>Bon <b>' + fmt(p.bonTot) + '</b></span><span>Bar <b>' + fmt(p.bar) + '</b></span>';
+    q('[data-prog="' + i + '"]').classList.toggle('warn', p.warn);
+    q('[data-warn="' + i + '"]').classList.toggle('hidden', !p.warn);
+    setT('[data-bontot="' + i + '"]', fmt(p.bonTot));
+  });
+  setT('#sumProg', fmt(c.prog.total));
+  $('progSum').innerHTML = kvRows([
+    ['Anzahl', String(c.prog.anzahl)], ['Total Fr.', c.prog.total, 'total'],
+    ['EC Total Fr. (' + c.prog.ecAnz + ')', c.prog.ecTot], ['Gesamte Trinkgeld', c.trinkTotal],
+    ['Bon Total Fr. (' + c.prog.bonAnz + ')', c.prog.bonTot]]);
+  // Kassen-Umsatzzähler
+  setT('#waschUmsatz', fmt(c.waschstrasse)); setT('#sumKasse', fmt(c.waschstrasse));
+  $('kaInfo').textContent = 'Summe P1–P9: ' + fmt(c.prog.total) + ' (weicht vom Zähler ab)';
+  $('kaInfo').classList.toggle('hidden', !c.kasseCheck);
+  // Waschzähler
+  setT('#waTotal', String(c.waAnzahl)); setT('#sumWaesche', c.waHas ? c.waAnzahl + ' Autos' : '');
+  const waWarn = c.waHas && c.waAnzahl < 0;
+  $('waWarn').textContent = 'Ende ist kleiner als Start!'; $('waWarn').classList.toggle('hidden', !waWarn);
+  // Bon
+  setT('#sumBon', fmt(c.bon)); setT('#bonAnzTot', String(c.prog.bonAnz)); setT('#bonTotTot', fmt(c.bon));
+  // Karten / Zusatz
+  const items = (list, kind) => list.forEach((r, i) => {
+    const e = q('[data-res="' + kind + i + '"]');
+    if (e) e.innerHTML = '<span>Bar <b>' + fmt(r.barTot) + '</b></span><span>EC <b>' + fmt(r.ecTot) + '</b></span><span>Trinkgeld <b>' + fmt(r.trink) + '</b></span>';
+  });
+  items(c.karten, 'karte'); items(c.zusatz, 'zusatz');
+  setT('#sumKarten', fmt(c.kartenTot)); setT('#kartenBar', fmt(c.kSum.barTot)); setT('#kartenEc', fmt(c.kSum.ecTot));
+  setT('#sumZusatz', fmt(c.zusatzTot)); setT('#zusatzBar', fmt(c.zSum.barTot)); setT('#zusatzEc', fmt(c.zSum.ecTot));
+  setT('#sumStaub', fmt(c.staub));
+  setT('#sumAusz', fmt(c.abzug));
+  DENOM.forEach(dn => setT('[data-denomsub="' + denomKey(dn) + '"]', fmt(c.bargeld[denomKey(dn)])));
+  setT('#cashNoten', fmt(c.noten)); setT('#cashMuenzen', fmt(c.muenzen));
+  setT('#cashTotal', fmt(c.barGezaehlt)); setT('#sumBar', fmt(c.barGezaehlt));
+  const tp = $('ecTrans'); tp.placeholder = String(c.prog.ecAnz);
+
+  // EC / Kreditkarte
+  setT('#sumTrink', fmt(c.trinkTotal));
+  $('trinkBody').innerHTML = kvRows([
+    ['Trinkgeld Programme', c.prog.trink, 'sub'], ['Trinkgeld Waschkarten', c.kSum.trink, 'sub'], ['Trinkgeld Zusatzartikel', c.zSum.trink, 'sub'],
+    ['Gesamte Trinkgeld', c.trinkTotal, 'total']]);
+  $('ecBody').innerHTML = kvRows([
+    ['EC Total Programme', c.prog.ecTot], ['+ Gesamte Trinkgeld', c.trinkTotal],
+    ['Erwartet am Terminal', c.ecErwartet, 'total'], ['EC Tagesumsatz (Terminal)', c.ecTerminalEntered ? c.ecTerminal : '–'],
+    ['Anzahl Transaktionen', String(c.ecTrans)], ['Anzahl BON', String(c.bonAnz)],
+    ['EC Waschkarten (separat)', c.kSum.ecTot, 'sub'], ['EC Zusatzartikel (separat)', c.zSum.ecTot, 'sub'], ['EC-Abzug total (Terminal + separat)', c.ecAbzug]]);
+  const ecTxt = c.ecDiff === null ? '–' : fmt(c.ecDiff);
+  ['ecDiffBox', 'ecDiffBox2'].forEach(id => $(id).className = 'diff-box ' + diffCls(c.ecDiff));
+  $('ecDiffVal').textContent = ecTxt; $('ecDiffVal2').textContent = ecTxt;
+
+  // Zusammenfassung
+  setT('#zusDatum', fmtDate(currentDate));
+  $('zs1').innerHTML = kvRows([
+    ['Waschstrasse (Kassenzähler)', c.waschstrasse], ['Waschkarten', c.kartenTot], ['Zusatzartikel', c.zusatzTot], ['+ Staubsauger', c.staub],
+    ['Tagsumsatz Fr.', c.tagesumsatz, 'total'],
+    ['− Bon', -c.bon], ['− EC (Terminal + Waschkarten + Zusatzartikel)', -c.ecAbzug], ['− Abzug (Auszahlungen)', -c.abzug],
+    ['Tagsumsatz Bar Fr.', c.tagesumsatzBar, 'total']]);
+  $('zs2').innerHTML = kvRows([
+    ['Waschstrasse', c.barAnteile.wasch], ['Waschkarten', c.barAnteile.karten], ['Zusatzartikel', c.barAnteile.zusatz], ['Staubsauger Fr.', c.barAnteile.staub],
+    ['Summe (vor Abzug)', c.barVorAbzug, 'total']]);
+  $('zs4').innerHTML = kvRows([
+    ['EC Tagesumsatz', c.ecTerminal], ['Anzahl Transaktionen', String(c.ecTrans)], ['Anzahl BON', String(c.bonAnz)], ['Gesamte Trinkgeld', c.trinkTotal]]);
+  $('zs5').innerHTML = kvRows([
+    ['Tagsumsatz Bar Fr.', c.tagesumsatzBar], ['Noten', c.noten, 'sub'], ['Münzen', c.muenzen, 'sub'], ['Total Bar Fr. (gezählt)', c.barGezaehlt, 'total']]);
+  const ok = Math.abs(c.differenz) < 0.005;
+  $('diffBox').className = 'diff-box ' + (ok ? 'ok' : 'bad');
+  $('diffVal').textContent = fmt(c.differenz);
+
+  // Fusszeile
+  setT('#fbUmsatz', fmt(c.tagesumsatz));
+  setT('#fbDiff', fmt(c.differenz)); $('fbDiff').className = 'v ' + (ok ? 'ok' : 'bad');
+  setT('#fbEcDiff', ecTxt); $('fbEcDiff').className = 'v ' + (c.ecDiff === null ? '' : diffCls(c.ecDiff));
+  // Menue-Zwischensummen
+  PAGES.forEach((p, i) => {
+    const s = q('[data-chipsub="' + i + '"]');
+    if (s) { s.textContent = p.sub(c); s.className = 's ' + (p.cls ? p.cls(c) : ''); }
+  });
+  return c;
+}
+
+/* =====================================================================
+   TAG LADEN / WECHSELN
+   ===================================================================== */
+async function openDay(date) {
+  currentDate = date;
+  const stored = await Storage.loadDay(date);
+  day = normalizeDay(stored, date);
+  $('saveState').textContent = stored ? '✓ gespeichert' : '';
+  renderAll();
+  renderSavedDays();
+}
+
+async function takePrevCounters() {
+  const prevList = savedList.filter(d => d < currentDate);
+  if (!prevList.length) { toast('Kein früherer gespeicherter Tag vorhanden.'); return; }
+  const prevDate = prevList[prevList.length - 1];
+  const prev = normalizeDay(await Storage.loadDay(prevDate), prevDate);
+  const hasStart = day.programme.some(p => filled(p.start)) || filled(day.waesche.start) || filled(day.kasse.start);
+  if (hasStart && !confirm('Es sind schon Start-Zähler eingetragen. Mit den Ende-Zählern vom ' + fmtDate(prevDate) + ' überschreiben?')) return;
+  let n = 0;
+  prev.programme.forEach((p, i) => { if (filled(p.ende)) { day.programme[i].start = p.ende; n++; } });
+  if (filled(prev.waesche.ende)) { day.waesche.start = prev.waesche.ende; n++; }
+  if (filled(prev.kasse.ende)) { day.kasse.start = prev.kasse.ende; n++; }
+  renderAll(); persist();
+  toast(n + ' Start-Zähler vom ' + fmtDate(prevDate) + ' übernommen.');
+}
+
+/* =====================================================================
+   MONAT
+   ===================================================================== */
+async function renderMonth() {
+  const m = $('monthInput').value || currentDate.slice(0, 7);
+  $('monthInput').value = m;
+  const days = (await Storage.listDays()).filter(d => d.startsWith(m));
+  const body = $('monatBody'); body.innerHTML = '';
+  const t = { u: 0, b: 0, e: 0, tr: 0, d: 0, de: 0 };
+  for (const dt of days) {
+    const c = calc(normalizeDay(await Storage.loadDay(dt), dt));
+    t.u += c.tagesumsatz; t.b += c.tagesumsatzBar; t.e += c.ecAbzug; t.tr += c.trinkTotal; t.d += c.differenz; t.de += c.ecDiff || 0;
+    const tr = el('tr', { class: dt === currentDate ? 'sel' : '' }, [
+      el('td', { class: 'l' }, weekday(dt) + ' ' + dt.slice(8, 10) + '.'),
+      el('td', {}, fmt(c.tagesumsatz)), el('td', {}, fmt(c.tagesumsatzBar)), el('td', {}, fmt(c.ecAbzug)), el('td', {}, fmt(c.trinkTotal)),
+      el('td', { class: diffCls(c.differenz) }, fmt(c.differenz)),
+      el('td', { class: c.ecDiff === null ? '' : diffCls(c.ecDiff) }, c.ecDiff === null ? '–' : fmt(c.ecDiff))
+    ]);
+    tr.addEventListener('click', async () => { await openDay(dt); showTab('tag'); showPage(currentPage); });
+    body.append(tr);
+  }
+  if (!days.length) body.innerHTML = '<tr><td class="l" colspan="7" style="color:#5f7280">Keine gespeicherten Tage in diesem Monat.</td></tr>';
+  $('monatFoot').innerHTML = '<tr><td class="l">Total (' + days.length + ')</td><td>' + fmt(t.u) + '</td><td>' + fmt(t.b) + '</td><td>' + fmt(t.e) + '</td><td>' + fmt(t.tr) +
+    '</td><td class="' + diffCls(r2(t.d)) + '">' + fmt(t.d) + '</td><td class="' + diffCls(r2(t.de)) + '">' + fmt(t.de) + '</td></tr>';
+}
+
+/* =====================================================================
+   EINSTELLUNGEN
+   ===================================================================== */
+function saveSettings() { Storage.saveSettings(settings); }
+function renderSettings() {
+  $('nameInput').value = settings.name;
+  const pr = $('preisRows'); pr.innerHTML = '';
+  settings.preise.forEach((p, i) => {
+    const inp = numInput(s2(p), v => {
+      if (!filled(v)) return;
+      settings.preise[i] = r2(num(v)); saveSettings();
+      day.preise = settings.preise.slice();        // gilt für den geöffneten Tag
+      renderProgramme(); renderBon(); recalc(); persist();
+    }, { 'aria-label': 'Preis P' + (i + 1) });
+    inp.addEventListener('blur', () => { inp.value = s2(settings.preise[i]); });
+    pr.append(el('tr', {}, [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF')]));
+  });
+  const ar = $('artikelRows'); ar.innerHTML = '';
+  settings.artikel.forEach((a, i) => {
+    ar.append(el('div', { class: 'item' }, [
+      el('div', { class: 'head' }, [fld('Artikel', textInput(a.name, v => { a.name = v; saveSettings(); }, { 'aria-label': 'Vorlage Artikel' })),
+        delBtn(() => { settings.artikel.splice(i, 1); saveSettings(); renderSettings(); })]),
+      el('div', { class: 'g2' }, [fld('Artikel-Nr.', textInput(a.nr, v => { a.nr = v; saveSettings(); }, { 'aria-label': 'Vorlage Nr' })),
+        fld('Wert CHF', numInput(a.wert, v => { a.wert = v; saveSettings(); }, { 'aria-label': 'Vorlage Wert' }))])
+    ]));
+  });
+  const kw = $('kartenWerteRows'); kw.innerHTML = '';
+  settings.kartenWerte.forEach((w, i) => {
+    kw.append(el('div', { class: 'row2' }, [
+      fld('Wert CHF', numInput(w, v => { settings.kartenWerte[i] = v; saveSettings(); }, { 'aria-label': 'Vorlage Kartenwert' })),
+      delBtn(() => { settings.kartenWerte.splice(i, 1); saveSettings(); renderSettings(); })]));
+  });
+}
+
+/* =====================================================================
+   EXPORT / IMPORT / CSV
+   ===================================================================== */
+function download(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function exportJson() {
+  const days = {};
+  for (const d of await Storage.listDays()) days[d] = await Storage.loadDay(d);
+  const data = { app: 'waschstrasse-abrechnung', version: 2, exportedAt: new Date().toISOString(), settings, days };
+  download('waschstrasse-sicherung-' + todayStr() + '.json', JSON.stringify(data, null, 2), 'application/json');
+  toast('Sicherung exportiert (' + Object.keys(days).length + ' Tage).');
+}
+function mergeSettings(s) {
+  if (!s || typeof s !== 'object') return;
+  if (Array.isArray(s.preise) && s.preise.length === 9) settings.preise = s.preise.map(num);
+  if (Array.isArray(s.artikel)) settings.artikel = s.artikel.map(a => ({ name: String(a.name || ''), nr: String(a.nr || ''), wert: s2(a.wert) }));
+  if (Array.isArray(s.kartenWerte)) settings.kartenWerte = s.kartenWerte.map(String);
+  if (typeof s.name === 'string') settings.name = s.name;
+}
+async function importJsonFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || typeof data.days !== 'object') throw new Error('Format');
+    const n = Object.keys(data.days).length;
+    if (!confirm(n + ' Tage importieren? Tage mit gleichem Datum werden überschrieben.')) return;
+    for (const [d, v] of Object.entries(data.days)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) await Storage.saveDay(d, normalizeDay(v, d));
+    }
+    mergeSettings(data.settings); await Storage.saveSettings(settings);
+    savedList = await Storage.listDays();
+    await openDay(currentDate); renderSettings(); renderMonth();
+    toast(n + ' Tage importiert.');
+  } catch (e) {
+    alert('Die Datei konnte nicht gelesen werden. Bitte eine mit dieser App exportierte JSON-Sicherung wählen.');
+  }
+}
+
+const csvCell = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const cn = (n) => r2(n).toFixed(2);
+const csvRows = (rows) => rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+
+function dayCsv(date, d) {
+  const c = calc(d);
+  const R = [[settings.name, 'Tagesabrechnung von der Waschstrasse', fmtDate(date)], []];
+  R.push(['Staubsauger', 'Umsatz', 'Zähler stand']);
+  d.staub.forEach((r, i) => R.push(['Staubsauger ' + (i + 1), cn(num(r.umsatz)), r.zaehler]));
+  R.push(['Total Umsatz', cn(c.staub)], []);
+  R.push(['Waschkarten Nr.', d.kartenNr]);
+  R.push(['Wert', 'Bar Anzahl', 'Bar Total', 'EC Anzahl', 'EC Total', 'Trinkgeld']);
+  d.karten.forEach((r, i) => R.push([cn(num(r.wert)), c.karten[i].barAnz, cn(c.karten[i].barTot), c.karten[i].ecAnz, cn(c.karten[i].ecTot), cn(c.karten[i].trink)]));
+  R.push(['Total Bar / EC', c.kSum.barAnz, cn(c.kSum.barTot), c.kSum.ecAnz, cn(c.kSum.ecTot), cn(c.kSum.trink)], []);
+  R.push(['Waschzählerstand gesamt', d.waesche.ende], ['Zähler Start', d.waesche.start], ['Total gewaschene Autos', c.waAnzahl], []);
+  R.push(['Zusatzartikel', 'Artikel Nr.', 'Wert', 'Bar Anzahl', 'Bar Total', 'EC Anzahl', 'EC Total', 'Trinkgeld']);
+  d.zusatz.forEach((r, i) => R.push([r.name, r.nr, cn(num(r.wert)), c.zusatz[i].barAnz, cn(c.zusatz[i].barTot), c.zusatz[i].ecAnz, cn(c.zusatz[i].ecTot), cn(c.zusatz[i].trink)]));
+  R.push(['Total Bar / EC', '', '', c.zSum.barAnz, cn(c.zSum.barTot), c.zSum.ecAnz, cn(c.zSum.ecTot), cn(c.zSum.trink)], []);
+  R.push(['Programme', 'Preise', 'Zähler Start', 'Zähler Ende', 'Anzahl', 'Total Fr.', 'EC Trinkgeld', 'EC Anzahl', 'EC Total Fr.', 'Bon Anzahl', 'Bon Total Fr.']);
+  c.prog.rows.forEach((p, i) => R.push(['P' + (i + 1), cn(p.preis), d.programme[i].start, d.programme[i].ende, p.anzahl, cn(p.total), cn(p.trink), p.ecAnz, cn(p.ecTot), p.bonAnz, cn(p.bonTot)]));
+  R.push(['Total', '', '', '', c.prog.anzahl, cn(c.prog.total), cn(c.trinkTotal) + ' (Gesamte Trinkgeld)', '', cn(c.prog.ecTot), '', cn(c.prog.bonTot)], []);
+  R.push(['EC Tagesumsatz', cn(c.ecTerminal)], ['Anzahl Transaktionen', c.ecTrans], ['Anzahl BON', c.bonAnz], ['Differenz EC Fr.', c.ecDiff === null ? '0.00' : cn(c.ecDiff)], []);
+  R.push(['Kasse Zähler Ende', d.kasse.ende], ['Kasse Zähler Start', d.kasse.start], ['Tagsumsatz Fr. (Waschstrasse)', cn(c.waschstrasse)],
+    ['Waschkarten', cn(c.kartenTot)], ['Zusatzartikel', cn(c.zusatzTot)], ['+ Staubsauger Fr.', cn(c.staub)], ['Tagsumsatz Fr.', cn(c.tagesumsatz)],
+    ['- Bon', cn(c.bon)], ['- EC', cn(c.ecAbzug)]);
+  d.auszahlungen.forEach(r => R.push([r.text || 'Abzug', cn(num(r.betrag))]));
+  R.push(['Tagsumsatz Bar Fr.', cn(c.tagesumsatzBar)], []);
+  R.push(['Bar Noten / Münz in Fr.', 'Anzahl', 'Total']);
+  DENOM.forEach(dn => { const k = denomKey(dn); R.push([denomLabel(dn), d.bargeld[k] || '', cn(c.bargeld[k])]); });
+  R.push(['Noten', '', cn(c.noten)], ['Münzen', '', cn(c.muenzen)], ['Total Bar Fr.', '', cn(c.barGezaehlt)], ['Differenz Bar Fr.', '', cn(c.differenz)], []);
+  R.push(['Bar-Aufteilung'], ['Waschstrasse', cn(c.barAnteile.wasch)], ['Waschkarten', cn(c.barAnteile.karten)], ['Zusatzartikel', cn(c.barAnteile.zusatz)], ['Staubsauger Fr.', cn(c.barAnteile.staub)], []);
+  R.push(['Bemerkungen', d.bemerkungen]);
+  return '\ufeff' + csvRows(R);
+}
+async function monthCsv(m) {
+  const days = (await Storage.listDays()).filter(d => d.startsWith(m));
+  const R = [['Datum', 'Waschstrasse', 'Waschkarten', 'Zusatzartikel', 'Staubsauger', 'Tagsumsatz', 'Bon', 'EC (Terminal + Waschkarten + Zusatzartikel)', 'Auszahlungen', 'Tagsumsatz Bar', 'Gesamte Trinkgeld', 'EC Tagesumsatz', 'Differenz EC', 'Bar gezählt', 'Differenz Bar']];
+  const t = Array(14).fill(0);
+  for (const dt of days) {
+    const c = calc(normalizeDay(await Storage.loadDay(dt), dt));
+    const v = [c.waschstrasse, c.kartenTot, c.zusatzTot, c.staub, c.tagesumsatz, c.bon, c.ecAbzug, c.abzug, c.tagesumsatzBar, c.trinkTotal, c.ecTerminal, c.ecDiff || 0, c.barGezaehlt, c.differenz];
+    v.forEach((x, i) => t[i] += x);
+    R.push([fmtDate(dt)].concat(v.map(cn)));
+  }
+  R.push(['Total'].concat(t.map(cn)));
+  return '\ufeff' + csvRows(R);
+}
+
+/* =====================================================================
+   PDF  (jsPDF lokal: jspdf.umd.min.js, funktioniert offline)
+   ===================================================================== */
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const PDF_SHOW_DIFF_BAR = true;   // eine Zeile "Differenz Bar Fr." im PDF (steht nicht auf dem Excel-Blatt)
+// PDF-Zahlenformate wie im Excel: P2 = zwei Nachkommastellen (663.50), G = "Standard" (663.5, 200, 3325531.5), ohne Tausendertrennzeichen
+const P2 = (n) => r2(n).toFixed(2);
+const G = (n) => String(r2(num(n)));
+const raw = (v) => (filled(v) ? G(v) : '');
+const entered = (v, out) => (filled(v) ? out : '');
+function pdfFit(doc, t, maxW) {
+  t = String(t == null ? '' : t);
+  if (doc.getTextWidth(t) <= maxW) return t;
+  while (t.length > 1 && doc.getTextWidth(t + '..') > maxW) t = t.slice(0, -1);
+  return t + '..';
+}
+// Eine Tabellenzeile aus Zellen [text, breite, ausrichtung('l'|'r'|'c'), fett, schriftgrösse]; schwarze Linien, keine Farben
+function pdfRow(doc, x, y, h, cells) {
+  let cx = x;
+  cells.forEach(([t, w, a, b, fs]) => {
+    fs = fs || 7;
+    doc.setLineWidth(0.15); doc.setDrawColor(0, 0, 0); doc.rect(cx, y, w, h, 'S');
+    if (t !== '' && t != null) {
+      doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(fs); doc.setTextColor(0, 0, 0);
+      const s = pdfFit(doc, t, w - 1.6), ty = y + h / 2 + fs * 0.3528 * 0.34;
+      if (a === 'r') doc.text(s, cx + w - 0.9, ty, { align: 'right' });
+      else if (a === 'c') doc.text(s, cx + w / 2, ty, { align: 'center' });
+      else doc.text(s, cx + 0.9, ty);
+    }
+    cx += w;
+  });
+  return y + h;
+}
+// Zelle mit Zeilenumbruch (für die lange Überschrift der Auszahlungen)
+function pdfWrapCell(doc, x, y, w, lines, h, text, b) {
+  doc.setLineWidth(0.15); doc.setDrawColor(0, 0, 0); doc.rect(x, y, w, h, 'S');
+  doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(6.5); doc.setTextColor(0, 0, 0);
+  const ls = doc.splitTextToSize(text, w - 1.8).slice(0, lines);
+  ls.forEach((l, i) => doc.text(l, x + 0.9, y + 3 + i * 2.9));
+  return y + h;
+}
+
+function buildPdf(date, d) {
+  if (!window.jspdf) throw new Error('PDF-Bibliothek nicht geladen');
+  const { jsPDF } = window.jspdf;
+  const c = calc(d);
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const rh = 4.6, M = 7, W = 297;
+  const L = 'l', R = 'r', C = 'c';
+
+  // ---- Kopf ----
+  doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+  doc.text(settings.name || '', M, 11);
+  doc.setFontSize(15); doc.text('Tagesabrechnung von der Waschstrasse', W / 2, 12, { align: 'center' });
+  doc.setFontSize(10); doc.text('Datum  ' + fmtDate(date), W - M, 9.5, { align: 'right' });
+  const [yy, mm, dd] = date.split('-').map(Number);
+  doc.setFont('helvetica', 'normal'); doc.text(WD_LONG[wdIdx(date)] + ', ' + dd + '. ' + MONTHS[mm - 1] + ' ' + yy, W - M, 14, { align: 'right' });
+
+  const top = 19;
+  /* ---- links oben: Staubsauger ---- */
+  let y = top;
+  y = pdfRow(doc, M, y, rh, [['Staubsauger', 64, L, true]]);
+  y = pdfRow(doc, M, y, rh, [['Staubsauger Nr.', 26, L, true], ['Umsatz', 19, R, true], ['Zähler stand', 19, R, true]]);
+  d.staub.forEach((r, i) => { y = pdfRow(doc, M, y, rh, [['Staubsauger ' + (i + 1), 26, L], [raw(r.umsatz), 19, R], [raw(r.zaehler), 19, R]]); });
+  const yStaub = pdfRow(doc, M, y, rh, [['Total Umsatz', 26, L, true], [G(c.staub), 19, R, true], ['', 19]]);
+
+  /* ---- Mitte oben: Waschkarten ---- */
+  const kx = 74;
+  y = top;
+  y = pdfRow(doc, kx, y, rh, [['Waschkarten', 94, L, true]]);
+  y = pdfRow(doc, kx, y, rh, [['Waschkarten Nr.', 30, L], [d.kartenNr || '', 64, L, true]]);
+  y = pdfRow(doc, kx, y, rh, [['Wert', 20, C, true], ['Bar', 28, C, true], ['EC', 30, C, true], ['Trinkgeld', 16, C, true]]);
+  y = pdfRow(doc, kx, y, rh, [['', 20], ['Anzahl', 12, C], ['Total', 16, C], ['Anzahl', 14, C], ['Total', 16, C], ['', 16]]);
+  d.karten.forEach((r, i) => {
+    const k = c.karten[i];
+    y = pdfRow(doc, kx, y, rh, [[raw(r.wert), 20, R], [String(k.barAnz), 12, R], [P2(k.barTot), 16, R], [String(k.ecAnz), 14, R], [P2(k.ecTot), 16, R], [entered(r.trink, P2(k.trink)), 16, R]]);
+  });
+  const yKarten = pdfRow(doc, kx, y, rh, [['Total Bar / EC', 20, L, true, 6], ['', 12], [P2(c.kSum.barTot), 16, R, true], ['', 14], [P2(c.kSum.ecTot), 16, R, true], ['', 16]]);
+
+  /* ---- rechts oben: Waschzählerstand + Zusatzartikel ---- */
+  const zx = 172;
+  y = top;
+  y = pdfRow(doc, zx, y, rh, [['Waschzählerstand gesamt', 56, L, true], [raw(d.waesche.ende), 30, R, true]]);
+  y = pdfRow(doc, zx, y, rh, [['Total gewaschene Autos', 56, L, true], [c.waHas ? String(c.waAnzahl) : '', 30, R, true]]);
+  y += 1.5;
+  y = pdfRow(doc, zx, y, rh, [['Zusatzartikel', 118, L, true]]);
+  y = pdfRow(doc, zx, y, rh, [['Artikel Name', 32, L, true], ['Artikel Nr.', 16, L, true], ['Wert', 12, C, true], ['Bar', 23, C, true], ['EC', 23, C, true], ['Trinkgeld', 12, C, true, 6]]);
+  y = pdfRow(doc, zx, y, rh, [['', 32], ['', 16], ['', 12], ['Anzahl', 11, C], ['Total', 12, C], ['Anzahl', 11, C], ['Total', 12, C], ['', 12]]);
+  d.zusatz.forEach((r, i) => {
+    const k = c.zusatz[i];
+    y = pdfRow(doc, zx, y, rh, [[r.name, 32, L], [r.nr, 16, L], [filled(r.wert) ? P2(num(r.wert)) : '', 12, R], [String(k.barAnz), 11, R], [P2(k.barTot), 12, R], [String(k.ecAnz), 11, R], [P2(k.ecTot), 12, R], [entered(r.trink, P2(k.trink)), 12, R]]);
+  });
+  const yZusatz = pdfRow(doc, zx, y, rh, [['Total Bar / EC', 32, L, true, 6.5], ['', 16], ['', 12], ['', 11], [P2(c.zSum.barTot), 12, R, true], ['', 11], [P2(c.zSum.ecTot), 12, R, true], ['', 12]]);
+
+  /* ---- Mitte links: Programme ---- */
+  const py = Math.max(yStaub, yKarten, yZusatz) + 4;
+  y = py;
+  y = pdfRow(doc, M, y, rh, [['Umsatz Waschstrasse nach Programmen', 150, L, true]]);
+  y = pdfRow(doc, M, y, rh, [['', 56], ['', 24], ['EC', 42, C, true], ['Bon', 28, C, true]]);
+  y = pdfRow(doc, M, y, rh, [['Programme', 16, L, true, 6.5], ['Preise', 12, C, true], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true], ['Programme', 24, L, true, 6.5], ['Trinkgeld', 14, C, true, 6.5], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true]]);
+  c.prog.rows.forEach((p, i) => {
+    const pr = d.programme[i], ec = filled(pr.ecAnz), bn = filled(pr.bonAnz);
+    y = pdfRow(doc, M, y, rh, [['P' + (i + 1), 16, L], [P2(p.preis), 12, R], [String(p.anzahl), 11, R], [P2(p.total), 17, R], ['P' + (i + 1), 24, L],
+      [entered(pr.trink, P2(p.trink)), 14, R], [ec ? String(p.ecAnz) : '', 11, R], [ec ? P2(p.ecTot) : '', 17, R], [bn ? String(p.bonAnz) : '', 11, R], [bn ? P2(p.bonTot) : '', 17, R]]);
+  });
+  y = pdfRow(doc, M, y, rh, [['Total', 16, L, true], ['', 12], [String(c.prog.anzahl), 11, R, true], [P2(c.prog.total), 17, R, true], ['Gesamte Trinkgeld', 24, L, true, 6.5],
+    [P2(c.trinkTotal), 14, R, true], ['', 11], [P2(c.prog.ecTot), 17, R, true], ['', 11], [P2(c.prog.bonTot), 17, R, true]]);
+  y += 3;
+  y = pdfRow(doc, M, y, rh, [['EC Tagesumsatz', 45, L, true], [P2(c.ecTerminal), 22, R, true]]);
+  y = pdfRow(doc, M, y, rh, [['Anzahl Transaktionen', 45, L, true], [String(c.ecTrans), 22, R, true]]);
+  y = pdfRow(doc, M, y, rh, [['Anzahl BON', 45, L, true], [String(c.bonAnz), 22, R, true]]);
+  y = pdfRow(doc, M, y, rh, [['Differenz EC Fr.', 45, L, true], [P2(c.ecDiff === null ? 0 : c.ecDiff), 22, R, true]]);
+  const yLeftEnd = y;
+
+  /* ---- Mitte: Rechenblock ---- */
+  const cx = 161, lw = 44, vw = 20;
+  y = py;
+  const line = (label, val, b) => { y = pdfRow(doc, cx, y, rh, [[label, lw, L, b], [val, vw, R, b]]); };
+  line('Zähler Ende', raw(d.kasse.ende)); line('Zähler start', raw(d.kasse.start));
+  line('Tagsumsatz Fr.', G(c.waschstrasse)); line('waschkarten', G(c.kartenTot)); line('Zusatzartikel', P2(c.zusatzTot));
+  line('+ Staubsauger Fr.', G(c.staub)); line('Tagsumsatz Fr.', P2(c.tagesumsatz), true);
+  line('- Bon', P2(c.bon)); line('- EC', P2(c.ecAbzug));
+  if (d.auszahlungen.length) d.auszahlungen.forEach(r => line(r.text || 'Abzug', G(num(r.betrag))));
+  else line('Abzug', '');
+  line('Tagsumsatz Bar Fr.', P2(c.tagesumsatzBar), true);
+  y += 3;
+  // Münzen (separate Tabelle)
+  y = pdfRow(doc, cx, y, rh, [['Münzen', 24, L, true], ['Anzahl', 18, C, true], ['Total', 22, C, true]]);
+  MUENZEN.forEach(dn => {
+    const k = denomKey(dn), cnt = d.bargeld[k];
+    if (dn === 0.05 && !(num(cnt) > 0)) return;
+    y = pdfRow(doc, cx, y, rh, [[G(dn), 24, L], [raw(cnt), 18, R], [G(c.bargeld[k]), 22, R]]);
+  });
+  y = pdfRow(doc, cx, y, rh, [['Total', 24, L, true], ['', 18], [G(c.muenzen), 22, R, true]]);
+
+  /* ---- rechts: Auszahlungen, Bar Noten / Münz, Bar-Aufteilung ---- */
+  const bx = 230, bw = W - M - bx;
+  y = py;
+  y = pdfWrapCell(doc, bx, y, bw, 3, 10.5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : retour Fr.', true);
+  if (d.auszahlungen.length) d.auszahlungen.forEach(r => { y = pdfRow(doc, bx, y, rh, [[G(num(r.betrag)), bw, R]]); });
+  else y = pdfRow(doc, bx, y, rh, [['', bw]]);
+  y += 3;
+  y = pdfRow(doc, bx, y, rh, [['Bar Noten / Münz in Fr.', bw, L, true]]);
+  NOTEN.forEach(dn => {
+    const k = denomKey(dn), cnt = d.bargeld[k];
+    if (dn === 1000 && !(num(cnt) > 0)) return;
+    y = pdfRow(doc, bx, y, rh, [[G(dn), 20, L], [raw(cnt), 16, R], [G(c.bargeld[k]), bw - 36, R]]);
+  });
+  y = pdfRow(doc, bx, y, rh, [['Münzen', 36, L], [P2(c.muenzen), bw - 36, R]]);
+  y = pdfRow(doc, bx, y, rh, [['Total Bar Fr.', 36, L, true], [P2(c.barGezaehlt), bw - 36, R, true]]);
+  if (PDF_SHOW_DIFF_BAR) y = pdfRow(doc, bx, y, rh, [['Differenz Bar Fr.', 36, L, true], [P2(c.differenz), bw - 36, R, true]]);
+  y += 3;
+  y = pdfRow(doc, bx, y, rh, [['Waschstrasse', 36, L], [P2(c.barAnteile.wasch), bw - 36, R]]);
+  y = pdfRow(doc, bx, y, rh, [['Waschkarten', 36, L], [P2(c.barAnteile.karten), bw - 36, R]]);
+  y = pdfRow(doc, bx, y, rh, [['Zusatzartikel', 36, L], [P2(c.barAnteile.zusatz), bw - 36, R]]);
+  y = pdfRow(doc, bx, y, rh, [['Staubsauger Fr.', 36, L], [P2(c.barAnteile.staub), bw - 36, R]]);
+
+  /* ---- unten: Bemerkungen (Fliesstext unter den Tabellen) ---- */
+  if (filled(d.bemerkungen)) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(0, 0, 0);
+    const lines = doc.splitTextToSize(String(d.bemerkungen), 150);
+    const maxLines = Math.floor((203 - (yLeftEnd + 6)) / 3.6);
+    doc.text(lines.slice(0, Math.max(1, maxLines)), M, yLeftEnd + 6);
+  }
+  return doc;
+}
+
+async function makePdf() {
+  try {
+    const doc = buildPdf(currentDate, day);
+    const name = 'Tagesabrechnung_' + currentDate + '.pdf';
+    const blob = doc.output('blob');
+    const file = new File([blob], name, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    download(name, blob, 'application/pdf');
+    toast('PDF erstellt: ' + name);
+  } catch (e) {
+    alert('PDF konnte nicht erstellt werden: ' + (e && e.message ? e.message : e));
+  }
+}
+
+/* =====================================================================
+   UI-HILFEN & EVENTS
+   ===================================================================== */
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function showTab(name) {
+  ['tag', 'monat', 'mehr'].forEach(t => {
+    $('tab-' + t).classList.toggle('hidden', t !== name);
+    q('nav.tabs button[data-tab="' + t + '"]').classList.toggle('on', t === name);
+  });
+  $('footbar').classList.toggle('hidden', name !== 'tag');
+  if (name === 'monat') renderMonth();
+  window.scrollTo(0, 0);
+}
+const focusLast = (sel) => { const l = qa(sel); if (l.length) l[l.length - 1].focus(); };
+
+qa('nav.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$('dateInput').addEventListener('change', e => { if (e.target.value) openDay(e.target.value); });
+$('prevDay').addEventListener('click', () => openDay(shiftDate(currentDate, -1)));
+$('nextDay').addEventListener('click', () => openDay(shiftDate(currentDate, 1)));
+$('savedDays').addEventListener('change', e => { if (e.target.value) openDay(e.target.value); });
+$('waStart').addEventListener('input', e => { day.waesche.start = e.target.value; onChange(); });
+$('waEnde').addEventListener('input', e => { day.waesche.ende = e.target.value; onChange(); });
+$('ecTerminal').addEventListener('input', e => { day.ec.terminal = e.target.value; onChange(); });
+$('ecTrans').addEventListener('input', e => { day.ec.transaktionen = e.target.value; onChange(); });
+$('kaStart').addEventListener('input', e => { day.kasse.start = e.target.value; onChange(); });
+$('kaEnde').addEventListener('input', e => { day.kasse.ende = e.target.value; onChange(); });
+$('kartenNr').addEventListener('input', e => { day.kartenNr = e.target.value; persist(); });
+$('bemerk').addEventListener('input', e => { day.bemerkungen = e.target.value; persist(); });
+$('nameInput').addEventListener('input', e => { settings.name = e.target.value; saveSettings(); });
+$('quickStaub').addEventListener('click', () => { day.auszahlungen.push({ text: 'Abzug Staubsauger', betrag: '' }); renderAusz(); onChange(); focusLast('#auszRows input'); });
+$('quickKarten').addEventListener('click', () => { day.auszahlungen.push({ text: 'Abzug alte Waschkarten', betrag: '' }); renderAusz(); onChange(); focusLast('#auszRows input'); });
+['waStart', 'waEnde', 'kaStart', 'kaEnde', 'ecTerminal', 'ecTrans'].forEach(id => $(id).addEventListener('focus', e => e.target.select()));
+$('addKarte').addEventListener('click', () => { day.karten.push(emptyKarte('')); renderKarten(); onChange(); focusLast('#kartenRows input'); });
+$('addZusatz').addEventListener('click', () => { day.zusatz.push(emptyZusatz()); renderZusatz(); onChange(); focusLast('#zusatzRows .item:last-child input'); });
+$('addAusz').addEventListener('click', () => { day.auszahlungen.push({ text: '', betrag: '' }); renderAusz(); onChange(); focusLast('#auszRows input'); });
+$('addArtikel').addEventListener('click', () => { settings.artikel.push({ name: '', nr: '', wert: '' }); saveSettings(); renderSettings(); });
+$('addKartenWert').addEventListener('click', () => { settings.kartenWerte.push(''); saveSettings(); renderSettings(); });
+$('takePrev').addEventListener('click', takePrevCounters);
+$('monthInput').addEventListener('change', renderMonth);
+$('pdfBtn').addEventListener('click', makePdf);
+$('csvDay').addEventListener('click', () => download('tagesabrechnung-' + currentDate + '.csv', dayCsv(currentDate, day), 'text/csv;charset=utf-8'));
+$('csvMonth').addEventListener('click', async () => { const m = $('monthInput').value; download('monatsabrechnung-' + m + '.csv', await monthCsv(m), 'text/csv;charset=utf-8'); });
+$('delDay').addEventListener('click', async () => {
+  if (!confirm('Tagesabrechnung vom ' + fmtDate(currentDate) + ' wirklich löschen?')) return;
+  await Storage.deleteDay(currentDate);
+  savedList = await Storage.listDays();
+  await openDay(currentDate);
+  toast('Tag gelöscht.');
+});
+$('exportJson').addEventListener('click', exportJson);
+$('importJson').addEventListener('click', () => $('importFile').click());
+$('importFile').addEventListener('change', e => { if (e.target.files[0]) importJsonFile(e.target.files[0]); e.target.value = ''; });
+
+/* =====================================================================
+   START
+   ===================================================================== */
+(async function init() {
+  mergeSettings(await Storage.loadSettings());
+  savedList = await Storage.listDays();
+  $('monthInput').value = currentDate.slice(0, 7);
+  buildPageMenu();
+  await openDay(currentDate);
+  renderSettings();
+  showTab('tag'); showPage(0);
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const est = await navigator.storage.estimate();
+      $('storageInfo').textContent = 'Belegt auf diesem Gerät: ca. ' + Math.round((est.usage || 0) / 1024) + ' KB.';
+    }
+  } catch (e) {}
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
