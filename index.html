@@ -135,6 +135,27 @@
   .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:#1c2b33;color:#fff;
          padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90%;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:.95}
+  /* Kassenbeleg-OCR */
+  .ocr-card{padding:12px}
+  .ocr-btn{font-size:18px}
+  .ovl{position:fixed;inset:0;z-index:60;background:rgba(10,25,32,.55);overflow-y:auto;padding:10px;-webkit-overflow-scrolling:touch}
+  .ovl .sheet{background:#fff;border-radius:14px;max-width:720px;margin:0 auto;padding:14px}
+  .ovl h2{margin:0 0 8px;font-size:20px;color:var(--pri)}
+  .ovl table{width:100%;border-collapse:collapse;margin:6px 0}
+  .ovl th,.ovl td{border:1px solid var(--line);padding:4px;text-align:center;font-size:15px}
+  .ovl th{background:var(--pri2);font-size:13px}
+  .ovl td.name{text-align:left;font-weight:700;padding-left:6px}
+  .ovl input{min-height:42px;font-size:17px;padding:6px}
+  .ovl input.bad{border-color:var(--bad);background:var(--badbg)}
+  .ovl input.warn{border-color:var(--warn);background:#fff6e5}
+  .chk{padding:8px 10px;border-radius:10px;margin:6px 0;font-size:15px}
+  .chk.ok{background:var(--okbg);color:var(--ok)}
+  .chk.bad{background:var(--badbg);color:var(--bad)}
+  .chk.warn{background:#fff6e5;color:var(--warn)}
+  .offer{border:1.5px solid var(--warn);border-radius:10px;padding:8px 10px;margin:6px 0;background:#fffaf0}
+  .offer label{display:flex;gap:10px;align-items:flex-start;font-size:16px}
+  .offer input[type=checkbox]{width:26px;height:26px;min-height:26px;flex:0 0 auto;margin-top:2px}
+  .prog-status{font-size:14px;color:var(--mut);margin-top:6px}
 </style>
 </head>
 <body>
@@ -170,6 +191,15 @@
   <div id="pages">
     <!-- 1 Programme -->
     <section class="pg" data-pg="prog">
+      <div class="card ocr-card">
+        <div class="actions">
+          <button class="btn pri ocr-btn" id="ocrBtn" type="button">📷 Kassenbeleg fotografieren</button>
+          <button class="btn" id="ocrGalleryBtn" type="button">Aus Galerie wählen</button>
+        </div>
+        <input type="file" id="ocrFile" accept="image/*" capture="environment" class="hidden">
+        <input type="file" id="ocrGallery" accept="image/*" class="hidden">
+        <p class="note" style="margin:6px 0 0">Foto aufnehmen oder aus der Galerie wählen. Der Beleg wird direkt auf dem Gerät gelesen (auch offline) und vor dem Übernehmen zur Kontrolle angezeigt.</p>
+      </div>
       <div class="card">
         <h2>Waschzählerstand gesamt <span class="sum" id="sumWaesche"></span></h2>
         <div class="g3" style="grid-template-columns:1fr 1fr 1fr">
@@ -350,6 +380,7 @@
   <div class="card">
     <h2>Preise Programme</h2>
     <table class="cash"><tbody id="preisRows"></tbody></table>
+    <div class="actions" style="margin-top:8px"><button class="btn" id="addProgram">+ Programm</button></div>
     <p class="note">Ein neuer Preis gilt für den geöffneten Tag und für neue Tage. Frühere gespeicherte Tage behalten ihre Preise.</p>
   </div>
   <div class="card">
@@ -476,6 +507,9 @@ let settings = {
   name: 'Ayoub W'
 };
 
+// Anzahl Programme: mindestens 9 (P1–P9), weitere Programme (z. B. P10) kommen aus den Einstellungen
+const progCountSettings = () => Math.max(9, Array.isArray(settings.preise) ? settings.preise.length : 0);
+
 const emptyProg = () => ({ start: '', ende: '', ecAnz: '', trink: '', bonAnz: '' });
 const emptyKarte = (wert) => ({ wert: wert == null ? '' : String(wert), barAnz: '', ecAnz: '', trink: '' });
 const emptyZusatz = (a) => ({ name: a ? a.name : '', nr: a ? a.nr : '', wert: a ? a.wert : '', barAnz: '', ecAnz: '', trink: '' });
@@ -489,7 +523,7 @@ function emptyDay(date) {
     kartenNr: '',
     waesche: { start: '', ende: '' },
     kasse: { start: '', ende: '' },
-    programme: Array.from({ length: 9 }, emptyProg),
+    programme: Array.from({ length: progCountSettings() }, emptyProg),
     preise: settings.preise.slice(),
     ec: { terminal: '', transaktionen: '' },
     auszahlungen: [],
@@ -534,11 +568,13 @@ function migrateV1(d, date) {
 function normalizeDay(d, date) {
   if (!d || typeof d !== 'object') return emptyDay(date);
   if (d.v !== DAY_VERSION) d = migrateV1(d, date);
+  const a = (x) => Array.isArray(x) ? x : [];
+  // gespeicherter Tag: Anzahl Programme wie gespeichert (mind. 9), nicht aus den Einstellungen auffüllen
+  const nProg = Math.max(9, a(d.programme).length, a(d.preise).length);
   const out = Object.assign(emptyDay(date), d);
   out.date = date;
-  const a = (x) => Array.isArray(x) ? x : [];
   out.staub = Array.from({ length: 5 }, (_, i) => Object.assign({ umsatz: '', zaehler: '' }, a(out.staub)[i]));
-  out.programme = Array.from({ length: 9 }, (_, i) => Object.assign(emptyProg(), a(out.programme)[i]));
+  out.programme = Array.from({ length: nProg }, (_, i) => Object.assign(emptyProg(), a(out.programme)[i]));
   out.karten = a(out.karten).map(r => Object.assign(emptyKarte(), r));
   out.zusatz = a(out.zusatz).map(r => Object.assign(emptyZusatz(), r));
   out.auszahlungen = a(out.auszahlungen).map(r => Object.assign({ text: '', betrag: '' }, r));
@@ -548,7 +584,9 @@ function normalizeDay(d, date) {
   out.bemerkungen = out.bemerkungen || '';
   out.ec = Object.assign({ terminal: '', transaktionen: '' }, out.ec);
   if (!out.bargeld || typeof out.bargeld !== 'object') out.bargeld = {};
-  if (!Array.isArray(out.preise) || out.preise.length !== 9) out.preise = settings.preise.slice();
+  const pr = Array.isArray(out.preise) && out.preise.length >= 9 ? out.preise.slice() : settings.preise.slice();
+  while (pr.length < nProg) pr.push(settings.preise[pr.length] != null ? settings.preise[pr.length] : 0);
+  out.preise = pr.slice(0, nProg);
   return out;
 }
 
@@ -989,7 +1027,7 @@ async function takePrevCounters() {
   const hasStart = day.programme.some(p => filled(p.start)) || filled(day.waesche.start) || filled(day.kasse.start);
   if (hasStart && !confirm('Es sind schon Start-Zähler eingetragen. Mit den Ende-Zählern vom ' + fmtDate(prevDate) + ' überschreiben?')) return;
   let n = 0;
-  prev.programme.forEach((p, i) => { if (filled(p.ende)) { day.programme[i].start = p.ende; n++; } });
+  prev.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende)) { day.programme[i].start = p.ende; n++; } });
   if (filled(prev.waesche.ende)) { day.waesche.start = prev.waesche.ende; n++; }
   if (filled(prev.kasse.ende)) { day.kasse.start = prev.kasse.ende; n++; }
   renderAll(); persist();
@@ -1026,6 +1064,20 @@ async function renderMonth() {
    EINSTELLUNGEN
    ===================================================================== */
 function saveSettings() { Storage.saveSettings(settings); }
+// Zusätzliches Programm (z. B. P10) in den Einstellungen
+function addProgram(preis) {
+  settings.preise.push(r2(num(preis)));
+  saveSettings();
+  const i = settings.preise.length - 1;
+  if (day && day.programme.length === i) { day.programme.push(emptyProg()); day.preise.push(settings.preise[i]); }
+  renderSettings(); renderProgramme(); renderBon(); recalc(); persist();
+}
+function removeProgram(i) {
+  if (i < 9 || i !== settings.preise.length - 1) return;
+  if (!confirm('P' + (i + 1) + ' aus den Einstellungen entfernen? Bereits gespeicherte Tage behalten ihre Werte.')) return;
+  settings.preise.splice(i, 1);
+  saveSettings(); renderSettings();
+}
 function renderSettings() {
   $('nameInput').value = settings.name;
   const pr = $('preisRows'); pr.innerHTML = '';
@@ -1033,11 +1085,13 @@ function renderSettings() {
     const inp = numInput(s2(p), v => {
       if (!filled(v)) return;
       settings.preise[i] = r2(num(v)); saveSettings();
-      day.preise = settings.preise.slice();        // gilt für den geöffneten Tag
+      if (i < day.preise.length) day.preise[i] = settings.preise[i];   // gilt für den geöffneten Tag
       renderProgramme(); renderBon(); recalc(); persist();
     }, { 'aria-label': 'Preis P' + (i + 1) });
     inp.addEventListener('blur', () => { inp.value = s2(settings.preise[i]); });
-    pr.append(el('tr', {}, [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF')]));
+    const cells = [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF')];
+    if (i >= 9 && i === settings.preise.length - 1) cells.push(el('td', {}, delBtn(() => removeProgram(i))));
+    pr.append(el('tr', {}, cells));
   });
   const ar = $('artikelRows'); ar.innerHTML = '';
   settings.artikel.forEach((a, i) => {
@@ -1075,7 +1129,7 @@ async function exportJson() {
 }
 function mergeSettings(s) {
   if (!s || typeof s !== 'object') return;
-  if (Array.isArray(s.preise) && s.preise.length === 9) settings.preise = s.preise.map(num);
+  if (Array.isArray(s.preise) && s.preise.length >= 9) settings.preise = s.preise.map(num);
   if (Array.isArray(s.artikel)) settings.artikel = s.artikel.map(a => ({ name: String(a.name || ''), nr: String(a.nr || ''), wert: s2(a.wert) }));
   if (Array.isArray(s.kartenWerte)) settings.kartenWerte = s.kartenWerte.map(String);
   if (typeof s.name === 'string') settings.name = s.name;
@@ -1369,6 +1423,7 @@ $('quickKarten').addEventListener('click', () => { day.auszahlungen.push({ text:
 $('addKarte').addEventListener('click', () => { day.karten.push(emptyKarte('')); renderKarten(); onChange(); focusLast('#kartenRows input'); });
 $('addZusatz').addEventListener('click', () => { day.zusatz.push(emptyZusatz()); renderZusatz(); onChange(); focusLast('#zusatzRows .item:last-child input'); });
 $('addAusz').addEventListener('click', () => { day.auszahlungen.push({ text: '', betrag: '' }); renderAusz(); onChange(); focusLast('#auszRows input'); });
+$('addProgram').addEventListener('click', () => addProgram(0));
 $('addArtikel').addEventListener('click', () => { settings.artikel.push({ name: '', nr: '', wert: '' }); saveSettings(); renderSettings(); });
 $('addKartenWert').addEventListener('click', () => { settings.kartenWerte.push(''); saveSettings(); renderSettings(); });
 $('takePrev').addEventListener('click', takePrevCounters);
@@ -1386,6 +1441,529 @@ $('delDay').addEventListener('click', async () => {
 $('exportJson').addEventListener('click', exportJson);
 $('importJson').addEventListener('click', () => $('importFile').click());
 $('importFile').addEventListener('change', e => { if (e.target.files[0]) importJsonFile(e.target.files[0]); e.target.value = ''; });
+
+/* =====================================================================
+   KASSENBELEG-OCR (Tesseract.js lokal)
+   ===================================================================== */
+// Kassenbeleg-Parser: OCR-Wörter (mit Position) -> Datum, Uhrzeit, Programme (PREIS, Z1 WAESCHE, Z1 UMSATZ), SUMME
+const FIXD = { O: '0', o: '0', Q: '0', D: '0', l: '1', I: '1', i: '1', '|': '1', Z: '2', z: '2', S: '5', s: '5', b: '6', G: '6', B: '8', g: '9', q: '9', e: '0' };
+const fixDigits = (s) => String(s).replace(/[OoQDlIi|ZzSsbGgBqe]/g, ch => FIXD[ch]);
+const digitsOnly = (s) => fixDigits(s).replace(/[^0-9]/g, '');
+const isNumericTok = (s) => { const t = String(s).replace(/[\s'’]/g, ''); if (!/\d/.test(fixDigits(t))) return false; const f = fixDigits(t); return (f.match(/[0-9.,]/g) || []).length / f.length >= 0.7; };
+function parseNumTok(t, money) {
+  let s = fixDigits(String(t)).replace(/[\s'’]/g, '').replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  if (!/\d/.test(s)) return null;
+  if (money) {
+    const m = s.match(/^(.*)\.(\d{1,2})$/);
+    if (m) { const ip = m[1].replace(/\./g, '') || '0'; return parseFloat(ip + '.' + m[2].padEnd(2, '0')); }
+    const d = s.replace(/\./g, '');
+    if (d.length < 3) return parseFloat('0.' + d.padStart(2, '0'));
+    return parseFloat(d.slice(0, -2) + '.' + d.slice(-2));
+  }
+  s = s.replace(/\./g, '');
+  return parseInt(s, 10);
+}
+const cx = (w) => (w.x0 + w.x1) / 2;
+const alnum = (s) => String(s).replace(/[^A-Za-z0-9]/g, '');
+
+function median(a) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; }
+
+function groupRows(words) {
+  const ws = words.filter(w => /[A-Za-z0-9]/.test(w.t)).map(w => ({ ...w, cy: (w.y0 + w.y1) / 2, h: w.y1 - w.y0 }));
+  const medH = median(ws.map(w => w.h)) || 20;
+  const ws2 = ws.filter(w => !(w.h > medH * 2.2 && (w.x1 - w.x0) < w.h * 0.6));   // senkrechte Randlinien (schmal und hoch)
+  ws2.sort((a, b) => a.cy - b.cy);
+  const rows = [];
+  for (const w of ws2) {
+    const r = rows.length ? rows[rows.length - 1] : null;
+    if (r && Math.abs(r.cy - w.cy) < Math.max(8, 0.6 * medH)) { r.w.push(w); r.cy = (r.cy * (r.w.length - 1) + w.cy) / r.w.length; }
+    else rows.push({ cy: w.cy, w: [w] });
+  }
+  rows.forEach(r => r.w.sort((a, b) => a.x0 - b.x0));
+  return { rows: rows.map(r => r.w), medH };
+}
+function mergeTokens(row) {
+  const out = [];
+  for (const w of row) {
+    const prev = out[out.length - 1];
+    const gap = prev ? w.x0 - prev.x1 : 1e9;
+    const charW = prev ? (prev.x1 - prev.x0) / Math.max(1, prev.t.length) : 10;
+    if (prev && (gap < charW * 0.6 || /^[.,]\d/.test(w.t) || (gap < 0 && /^\d{1,2}$/.test(w.t))) && /[\d.,]$/.test(fixDigits(prev.t)) && /^[\d.,]/.test(fixDigits(w.t)) && isNumericTok(prev.t) && isNumericTok(w.t)) {
+      prev.t += w.t; prev.x1 = Math.max(prev.x1, w.x1);
+    } else out.push({ ...w });
+  }
+  return out;
+}
+function validDate(y, m, d) { return y >= 2020 && y <= 2099 && m >= 1 && m <= 12 && d >= 1 && d <= 31; }
+
+function parseReceipt(words) {
+  const g = groupRows(words);
+  const rows = g.rows.map(mergeTokens);
+  const res = { date: null, time: null, dateSuspect: false, programs: [], summe: null, gesamt: null };
+  // ---- Datum / Uhrzeit ----
+  for (const row of rows) {
+    for (const w of row) {
+      const t = fixDigits(w.t);
+      let m = t.match(/^(\d{1,2})[.:,](\d{2})[.:,](\d{2}|\d{4})$/);
+      if (m && !res.date) {
+        let d = m[1]; if (d.length === 1) d = '0' + d;
+        let y = +m[3]; if (y < 100) y += 2000;
+        res.date = y + '-' + m[2] + '-' + d;
+        if (!validDate(y, +m[2], +d)) res.dateSuspect = true;
+      }
+      m = t.match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+      if (m && !res.time && +m[1] < 24 && +m[2] < 60) res.time = m[1] + ':' + m[2];
+    }
+  }
+  // ---- Zeilentypen ----
+  const info = rows.map(row => {
+    const joined = row.map(w => w.t).filter(t => alnum(t).length > 1).join(' ');
+    const letters = joined.replace(/[^A-Za-z]/g, '').toUpperCase();
+    let type = 'row';
+    if (/S[UV]MME/.test(letters) || /SUMM/.test(letters)) type = 'summe';
+    else if (/GESAMT|GESAN/.test(letters)) type = 'gesamt';
+    else if (/PREIS/.test(letters) || (/\bART\b/.test(joined.toUpperCase()))) type = 'header';
+    else if (/WAESCHE|UMSATZ|VAESCHE/.test(letters) && !row.some(w => isNumericTok(w.t) && digitsOnly(w.t).length >= 1 && !/^\d?[1lI]$/.test(w.t))) type = 'header';
+    return { row, joined, letters, type };
+  });
+  let sumIdx = info.findIndex(r => r.type === 'summe');
+  let hdrIdx = info.findIndex(r => r.type === 'header');
+  // ---- Spalten über rechte Kanten numerischer Tokens ----
+  const numToks = [];
+  info.forEach((r, ri) => { if (r.type !== 'row') return; if (hdrIdx >= 0 && ri < hdrIdx) return; r.row.forEach(w => { if (isNumericTok(w.t)) numToks.push(w); }); });
+  const charW = median(numToks.map(w => (w.x1 - w.x0) / Math.max(1, w.t.length))) || 10;
+  const rights = numToks.map(w => w.x1).sort((a, b) => a - b);
+  const clusters = [];
+  for (const x of rights) { const c = clusters[clusters.length - 1]; if (c && x - c.mean < charW * 3) { c.xs.push(x); c.mean = c.xs.reduce((a, b) => a + b, 0) / c.xs.length; } else clusters.push({ xs: [x], mean: x }); }
+  const big = clusters.filter(c => c.xs.length >= 3).sort((a, b) => a.mean - b.mean);
+  const cols = big.slice(-3);   // PREIS, Z1 WAESCHE, Z1 UMSATZ
+  const colOf = (w) => { let best = -1, bd = 1e9; cols.forEach((c, i) => { const dd = Math.abs(w.x1 - c.mean); if (dd < bd) { bd = dd; best = i; } }); return bd < charW * 3.5 ? best : -1; };
+  res.cols = cols.map(c => Math.round(c.mean));
+
+  // ---- Programmzeilen ----
+  const labelCol = cols.length ? cols[0].mean : 0;
+  const start = hdrIdx >= 0 ? hdrIdx + 1 : 0;
+  const end = sumIdx >= 0 ? sumIdx : info.length;
+  let seq = 0, seenL = false;
+  for (let ri = start; ri < end; ri++) {
+    const r = info[ri];
+    if (r.type !== 'row') continue;
+    // Label links der PREIS-Spalte
+    const left = r.row.filter(w => w.x1 < labelCol - charW * 2.5);
+    const labTok = left.map(w => alnum(w.t)).filter(t => t.length >= 2).pop() || '';
+    const labLetter = labTok ? labTok[0].toUpperCase() : '';
+    const cell = [null, null, null];
+    r.row.forEach(w => { if (!isNumericTok(w.t)) return; const c = colOf(w); if (c >= 0 && cell[c] == null) cell[c] = w.t; });
+    const nCells = cell.filter(x => x != null).length;
+    if (nCells === 0) continue;
+    const isL = labLetter === 'L' || (labTok.length >= 2 && /^[1I|]/.test(labTok) && seq >= 9);
+    if (isL) { seenL = true; continue; }
+    if (seenL) continue;
+    if (nCells < 2 && !labTok) continue;
+    seq++;
+    const preis = cell[0] != null ? parseNumTok(cell[0], true) : null;
+    const waesche = cell[1] != null ? parseNumTok(cell[1], false) : null;
+    const umsatz = cell[2] != null ? parseNumTok(cell[2], true) : null;
+    res.programs.push({ num: seq, labelText: labTok, preis, waesche, umsatz });
+  }
+  // ---- SUMME ----
+  if (sumIdx >= 0) {
+    const s = { waesche: null, umsatz: null };
+    info[sumIdx].row.forEach(w => { if (!isNumericTok(w.t)) return; const c = colOf(w); if (c === 2) s.umsatz = parseNumTok(w.t, true); else if (c === 1) s.waesche = parseNumTok(w.t, false); });
+    res.summe = s;
+  }
+  const gi = info.findIndex(r => r.type === 'gesamt');
+  if (gi >= 0) { const nums = info[gi].row.filter(w => isNumericTok(w.t)); if (nums.length) res.gesamt = parseNumTok(nums[nums.length - 1].t, true); }
+  return res;
+}
+function validDateStr(s) { if (!s) return false; const [y, m, d] = s.split('-').map(Number); return y >= 2020 && y <= 2099 && m >= 1 && m <= 12 && d >= 1 && d <= 31; }
+// Programme mit Preis > 0 (P10 mit 0.00 und L.. werden ignoriert; Preis fehlt, aber Umsatz vorhanden -> zählt)
+function activePrograms(p) { return p.programs.filter(x => x.umsatz != null && !(x.preis != null && x.preis === 0)); }
+function scoreParse(p) {
+  let s = 0;
+  if (validDateStr(p.date)) s += 3;
+  if (p.time) s += 1;
+  const act = activePrograms(p);
+  const full = act.filter(x => x.preis != null && x.waesche != null && x.umsatz != null);
+  s += Math.min(full.length, 9) * 2;
+  if (p.summe && p.summe.umsatz != null) {
+    s += 2;
+    const sum = act.reduce((a, x) => a + (x.umsatz || 0), 0);
+    if (full.length >= 3 && Math.abs(sum - p.summe.umsatz) < 0.005) s += 8;
+  }
+  // Preis-Plausibilität: Preise mit 2 Nachkommastellen, meist auf .00/.50
+  const pr = act.map(x => x.preis).filter(x => x != null);
+  s += pr.filter(x => Math.abs(x * 2 - Math.round(x * 2)) < 1e-6).length * 0.5;
+  return s;
+}
+
+/* ---------- Bild-Vorverarbeitung ---------- */
+function ocrGrayOf(c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const g = new Uint8ClampedArray(c.width * c.height); for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; return g; }
+function ocrOtsu(arr) {
+  const h = new Array(256).fill(0); for (const v of arr) h[v]++; let sum = 0; for (let i = 0; i < 256; i++) sum += i * h[i]; let sB = 0, wB = 0, mx = 0, t = 128;
+  for (let i = 0; i < 256; i++) { wB += h[i]; if (!wB) continue; const wF = arr.length - wB; if (!wF) break; sB += i * h[i]; const v = wB * wF * (sB / wB - (sum - sB) / wF) ** 2; if (v > mx) { mx = v; t = i; } }
+  return t;
+}
+// Bild drehen (Grad, im Uhrzeigersinn wie Canvas) und skalieren; Rand weiss
+function ocrRotCanvas(img, deg, scale) {
+  const w0 = Math.max(1, Math.round(img.width * scale)), h0 = Math.max(1, Math.round(img.height * scale));
+  const rad = deg * Math.PI / 180;
+  const cw = Math.abs(w0 * Math.cos(rad)) + Math.abs(h0 * Math.sin(rad)), ch = Math.abs(w0 * Math.sin(rad)) + Math.abs(h0 * Math.cos(rad));
+  const c = document.createElement('canvas'); c.width = Math.round(cw); c.height = Math.round(ch);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate(rad); g.drawImage(img, -w0 / 2, -h0 / 2, w0, h0);
+  return c;
+}
+function ocrSkewScore(sm, a, t) {
+  const r = document.createElement('canvas'); r.width = sm.width; r.height = sm.height;
+  const gg = r.getContext('2d'); gg.fillStyle = '#fff'; gg.fillRect(0, 0, r.width, r.height);
+  gg.translate(r.width / 2, r.height / 2); gg.rotate(a * Math.PI / 180); gg.drawImage(sm, -sm.width / 2, -sm.height / 2);
+  const gr = ocrGrayOf(r); const rows = new Float64Array(r.height);
+  for (let y = 0; y < r.height; y++) { let cnt = 0; for (let x = 0; x < r.width; x++) if (gr[y * r.width + x] < t) cnt++; rows[y] = cnt; }
+  let score = 0; for (let y = 1; y < r.height; y++) score += (rows[y] - rows[y - 1]) ** 2;
+  return score;
+}
+// Kleine Schräglage (±8°) über die Schärfe des horizontalen Projektionsprofils finden
+function ocrDeskewAngle(c) {
+  const s = Math.min(1, 700 / Math.max(c.width, c.height));
+  const sm = document.createElement('canvas'); sm.width = Math.round(c.width * s); sm.height = Math.round(c.height * s);
+  sm.getContext('2d').drawImage(c, 0, 0, sm.width, sm.height);
+  const t = ocrOtsu(ocrGrayOf(sm));
+  let best = 0, bs = -1;
+  for (let a = -8; a <= 8; a += 0.25) { const sc = ocrSkewScore(sm, a, t); if (sc > bs) { bs = sc; best = a; } }
+  for (let a = best - 0.25; a <= best + 0.25; a += 0.05) { const sc = ocrSkewScore(sm, a, t); if (sc > bs) { bs = sc; best = a; } }
+  return best;
+}
+async function ocrLoadImage(blob) {
+  try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    return await new Promise((res, rej) => { const u = URL.createObjectURL(blob); const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = rej; im.src = u; });
+  }
+}
+
+/* ---------- Tesseract (lokal, offline) ---------- */
+let ocrWorkerPromise = null;
+function ocrLoadScript() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'ocr/tesseract.min.js'; s.onload = res; s.onerror = () => rej(new Error('OCR-Bibliothek nicht gefunden')); document.head.append(s); });
+}
+async function ocrGetWorker() {
+  if (!ocrWorkerPromise) {
+    ocrWorkerPromise = (async () => {
+      await ocrLoadScript();
+      const base = new URL('ocr/', location.href).href;
+      const w = await Tesseract.createWorker('eng', 1, { langPath: base, workerPath: base + 'worker.min.js', corePath: base + 'core', gzip: true });
+      await w.setParameters({ tessedit_pageseg_mode: '6' });
+      return w;
+    })().catch(e => { ocrWorkerPromise = null; throw e; });
+  }
+  return ocrWorkerPromise;
+}
+async function ocrRecognize(worker, canvas) {
+  const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+  const words = [];
+  for (const bl of data.blocks || []) for (const pa of bl.paragraphs) for (const ln of pa.lines) for (const w of ln.words) words.push({ t: w.text, x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 });
+  return words;
+}
+
+/* ---------- Gesamter Ablauf: 4 Drehungen, Schräglage, bei Bedarf kleine Winkel-Varianten ---------- */
+const OCR_GOOD_SCORE = 36;
+async function ocrReadReceipt(blob, onProgress) {
+  const prog = (msg) => { if (onProgress) onProgress(msg); };
+  prog('Texterkennung wird geladen …');
+  const worker = await ocrGetWorker();
+  const img = await ocrLoadImage(blob);
+  const scale = Math.min(1, 2200 / Math.max(img.width, img.height));   // grosse Fotos (6 MB) verkleinern
+  const cands = [];
+  const run = async (rot, deskew, off) => {
+    const c = ocrRotCanvas(img, rot + deskew + off, scale);
+    const words = await ocrRecognize(worker, c);
+    const parsed = parseReceipt(words);
+    const cand = { rot, deskew, off, parsed, score: scoreParse(parsed) };
+    cands.push(cand);
+    return cand;
+  };
+  const rots = [];
+  for (const rot of [0, 90, 270, 180]) {
+    prog('Ausrichtung wird geprüft …');
+    rots.push({ rot, deskew: ocrDeskewAngle(ocrRotCanvas(img, rot, scale)) });
+  }
+  let n = 0;
+  for (const r of rots) { prog('Beleg wird gelesen … (' + (++n) + '/4)'); await run(r.rot, r.deskew, 0); }
+  let best = cands.slice().sort((a, b) => b.score - a.score)[0];
+  for (const offs of [[0.25, -0.25], [0.5, -0.5]]) {
+    if (best.score >= OCR_GOOD_SCORE) break;
+    for (const off of offs) { prog('Beleg wird genauer gelesen … (' + (++n) + ')'); await run(best.rot, best.deskew, off); }
+    best = cands.slice().sort((a, b) => b.score - a.score)[0];
+  }
+  return { best, cands, passes: cands.length };
+}
+
+/* =====================================================================
+   KASSENBELEG FOTOGRAFIEREN – Kontrolle & Übernehmen
+   ===================================================================== */
+const fmtInt = (v) => v == null ? '' : String(v);
+const fmtMoney = (v) => v == null ? '' : s2(v);
+function parseInputNum(v) { const t = String(v == null ? '' : v).replace(/[\s'’]/g, '').replace(',', '.'); if (t === '' || !/^-?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null; return parseFloat(t); }
+
+let ocrReview = null;
+
+async function ocrPrevDay(date) {
+  const list = (await Storage.listDays()).filter(d => d < date);
+  if (!list.length) return null;
+  const pd = list[list.length - 1];
+  return { date: pd, day: normalizeDay(await Storage.loadDay(pd), pd) };
+}
+
+// Aus dem Parsergebnis die Zeilen für die Kontrolle bauen
+function ocrBuildReview(parsed) {
+  const rows = [];
+  parsed.programs.forEach(p => {
+    // Zeilen ohne Z1 UMSATZ (P10 mit 0.00, L..) gehören nicht zu den Programmen
+    if (p.umsatz == null) return;
+    if (p.preis != null && p.preis === 0) return;
+    rows.push({ num: rows.length + 1, preis: fmtMoney(p.preis), waesche: fmtInt(p.waesche), umsatz: fmtMoney(p.umsatz) });
+  });
+  return {
+    date: parsed.date && !parsed.dateSuspect ? parsed.date : (parsed.date || currentDate),
+    dateSuspect: !parsed.date || parsed.dateSuspect,
+    time: parsed.time || '',
+    rows,
+    summe: parsed.summe && parsed.summe.umsatz != null ? fmtMoney(parsed.summe.umsatz) : '',
+    waeschEnde: '',
+    priceUpd: {}, addProg: {}
+  };
+}
+
+function ocrClose() { const o = $('ocrOverlay'); if (o) o.remove(); ocrReview = null; }
+
+function ocrShowProgress(msg) {
+  let o = $('ocrOverlay');
+  if (!o) {
+    o = el('div', { class: 'ovl', id: 'ocrOverlay' }, el('div', { class: 'sheet' }, [
+      el('h2', {}, 'Kassenbeleg lesen'),
+      el('p', { id: 'ocrProgMsg' }, msg),
+      el('p', { class: 'prog-status' }, 'Die Texterkennung läuft auf diesem Gerät. Das kann einige Sekunden dauern.')
+    ]));
+    document.body.append(o);
+  } else $('ocrProgMsg').textContent = msg;
+}
+
+async function ocrHandleFile(file) {
+  if (!file) return;
+  ocrShowProgress('Foto wird vorbereitet …');
+  try {
+    const t0 = Date.now();
+    const res = await ocrReadReceipt(file, ocrShowProgress);
+    const parsed = res.best.parsed;
+    ocrReview = ocrBuildReview(parsed);
+    ocrReview.passes = res.passes; ocrReview.ms = Date.now() - t0; ocrReview.score = res.best.score;
+    ocrReview.rotation = res.best.rot + res.best.deskew + res.best.off;
+    await ocrRenderReview();
+  } catch (e) {
+    ocrClose();
+    alert('Der Beleg konnte nicht gelesen werden: ' + (e && e.message ? e.message : e));
+  }
+}
+
+async function ocrRenderReview() {
+  const r = ocrReview;
+  let o = $('ocrOverlay'); if (o) o.remove();
+  const sheet = el('div', { class: 'sheet' });
+  o = el('div', { class: 'ovl', id: 'ocrOverlay' }, sheet);
+  document.body.append(o);
+  sheet.append(el('h2', {}, 'Kassenbeleg prüfen'));
+  sheet.append(el('p', { class: 'prog-status', style: 'margin-top:0' }, 'Bitte die gelesenen Werte kontrollieren und bei Bedarf korrigieren. Rot = fehlt oder passt nicht.'));
+
+  // Datum
+  const dInp = el('input', { type: 'date', id: 'ocrDate', 'aria-label': 'Datum vom Beleg' });
+  dInp.value = r.date || '';
+  dInp.addEventListener('change', () => { r.date = dInp.value; ocrRecheck(); });
+  sheet.append(el('div', { class: 'g2', style: 'margin-bottom:8px' }, [
+    fld('Datum vom Beleg', dInp),
+    el('div', { class: 'f' }, [el('label', { class: 'lbl' }, 'Uhrzeit'), el('div', { style: 'padding:10px 0;font-weight:600' }, r.time || '–')])
+  ]));
+
+  // Tabelle
+  const tbl = el('table', {}, [
+    el('thead', {}, el('tr', {}, [el('th', {}, 'Programm'), el('th', {}, 'Preis'), el('th', {}, 'Z1 Wäsche (Ende)'), el('th', {}, 'Z1 Umsatz')]))
+  ]);
+  const tb = el('tbody', { id: 'ocrRows' });
+  const mkInp = (row, key, mode) => {
+    const inp = el('input', { type: 'text', inputmode: mode, class: 'num', 'aria-label': 'P' + row.num + ' ' + key, 'data-ocr': key + '-' + row.num });
+    inp.value = row[key];
+    inp.addEventListener('input', () => { row[key] = inp.value; ocrRecheck(); });
+    inp.addEventListener('focus', () => inp.select());
+    return inp;
+  };
+  r.rows.forEach(row => {
+    tb.append(el('tr', {}, [el('td', { class: 'name' }, 'P' + row.num), el('td', {}, mkInp(row, 'preis', 'decimal')),
+      el('td', {}, mkInp(row, 'waesche', 'numeric')), el('td', {}, mkInp(row, 'umsatz', 'decimal'))]));
+  });
+  const sInp = el('input', { type: 'text', inputmode: 'decimal', class: 'num', id: 'ocrSumme', 'aria-label': 'SUMME Umsatz' });
+  sInp.value = r.summe;
+  sInp.addEventListener('input', () => { r.summe = sInp.value; ocrRecheck(); });
+  tb.append(el('tr', {}, [el('td', { class: 'name' }, 'SUMME'), el('td', {}, ''), el('td', {}, ''), el('td', {}, sInp)]));
+  tbl.append(tb);
+  sheet.append(tbl);
+
+  // Handschriftlicher Waschzählerstand
+  const wInp = intInput(r.waeschEnde, v => { r.waeschEnde = v; ocrRecheck(); }, { id: 'ocrWaesch', 'aria-label': 'Waschzählerstand (handschriftlich)' });
+  sheet.append(el('div', { class: 'f', style: 'margin-top:8px' }, [
+    el('label', { class: 'lbl' }, 'Waschzählerstand gesamt (handschriftlich auf dem Beleg) – bitte eintippen'), wInp]));
+
+  sheet.append(el('div', { id: 'ocrChecks' }));
+  sheet.append(el('div', { id: 'ocrOffers' }));
+  sheet.append(el('div', { class: 'actions', style: 'margin-top:12px' }, [
+    el('button', { class: 'btn', type: 'button', id: 'ocrCancel' }, 'Abbrechen'),
+    el('button', { class: 'btn pri', type: 'button', id: 'ocrApply' }, 'Übernehmen')
+  ]));
+  $('ocrCancel').addEventListener('click', ocrClose);
+  $('ocrApply').addEventListener('click', ocrApply);
+  await ocrRecheck();
+}
+
+// Prüfungen: Summen, Vergleich mit Vortag, Preise, neue Programme
+async function ocrRecheck() {
+  const r = ocrReview; if (!r) return;
+  const checks = $('ocrChecks'); if (!checks) return;
+  checks.innerHTML = '';
+  const mark = (sel, cls) => { const i = ocrReview && document.querySelector(sel); if (i) { i.classList.remove('bad', 'warn'); if (cls) i.classList.add(cls); } };
+  qa('#ocrOverlay input').forEach(i => i.classList.remove('bad', 'warn'));
+  const add = (cls, txt) => checks.append(el('div', { class: 'chk ' + cls }, txt));
+
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && validDateStr(r.date);
+  if (!dateOk) { add('bad', 'Datum fehlt oder ist ungültig – bitte eintragen.'); mark('#ocrDate', 'bad'); }
+  else if (r.date !== currentDate) add('warn', 'Datum vom Beleg: ' + fmtDate(r.date) + ' (geöffnet ist ' + fmtDate(currentDate) + '). Beim Übernehmen wird der ' + fmtDate(r.date) + ' geöffnet.');
+
+  const rows = r.rows.map(x => ({ num: x.num, preis: parseInputNum(x.preis), waesche: parseInputNum(x.waesche), umsatz: parseInputNum(x.umsatz) }));
+  if (!rows.length) add('bad', 'Keine Programmzeilen erkannt. Bitte Foto wiederholen oder Werte eintippen.');
+  rows.forEach(x => {
+    if (x.preis == null) mark(`[data-ocr="preis-${x.num}"]`, 'bad');
+    if (x.waesche == null) mark(`[data-ocr="waesche-${x.num}"]`, 'bad');
+    if (x.umsatz == null) mark(`[data-ocr="umsatz-${x.num}"]`, 'bad');
+  });
+  const summe = parseInputNum(r.summe);
+  if (summe == null) mark('#ocrSumme', 'bad');
+
+  // 1) Summe der Programm-Umsätze = SUMME Umsatz
+  const sumU = r2(rows.reduce((a, x) => a + (x.umsatz || 0), 0));
+  if (summe != null && rows.length) {
+    if (Math.abs(sumU - summe) < 0.005) add('ok', '✓ Summe Z1 Umsatz der Programme = SUMME (' + fmt(summe) + ')');
+    else { add('bad', '✗ Summe Z1 Umsatz der Programme (' + fmt(sumU) + ') ≠ SUMME (' + fmt(summe) + '). Bitte Werte prüfen.'); mark('#ocrSumme', 'bad'); }
+  }
+
+  // 2) Vergleich mit dem vorherigen gespeicherten Tag
+  const prev = dateOk ? await ocrPrevDay(r.date) : null;
+  r.prev = prev;
+  if (prev) {
+    let exp = 0, okAll = true; const badRows = [];
+    rows.forEach(x => {
+      const pp = prev.day.programme[x.num - 1];
+      // neues Programm, das es am Vortag noch nicht gab: Start = 0
+      const prevEnde = pp ? (filled(pp.ende) ? num(pp.ende) : null) : 0;
+      if (prevEnde == null || x.waesche == null || x.preis == null) { okAll = false; return; }
+      const dCount = x.waesche - prevEnde;
+      const e = r2(dCount * x.preis);
+      exp += e;
+      if (dCount < 0) { badRows.push('P' + x.num + ': Ende kleiner als Vortag'); mark(`[data-ocr="waesche-${x.num}"]`, 'bad'); }
+    });
+    exp = r2(exp);
+    if (filled(prev.day.kasse.ende) && summe != null) {
+      const dK = r2(summe - num(prev.day.kasse.ende));
+      if (Math.abs(exp - dK) < 0.005 && okAll && !badRows.length) add('ok', '✓ Preis × Anzahl (seit ' + fmtDate(prev.date) + ') = Umsatz laut Kasse (' + fmt(dK) + ')');
+      else {
+        add('bad', '✗ Preis × Anzahl seit ' + fmtDate(prev.date) + ' = ' + fmt(exp) + ', Umsatz laut Kasse = ' + fmt(dK) + (badRows.length ? '. ' + badRows.join('; ') : '') + '. Bitte Zähler prüfen.');
+      }
+    } else add('warn', 'Vortag ' + fmtDate(prev.date) + ' hat keinen Kassen-Umsatzzähler – Vergleich nicht möglich.');
+  } else if (dateOk) add('warn', 'Kein früherer gespeicherter Tag – Start-Zähler bleiben leer.');
+
+  // Handschriftlicher Waschzähler
+  const w = parseInputNum(r.waeschEnde);
+  if (w == null) mark('#ocrWaesch', 'warn');
+  else if (prev && filled(prev.day.waesche.ende) && w < num(prev.day.waesche.ende)) { mark('#ocrWaesch', 'bad'); add('bad', 'Waschzählerstand ist kleiner als am ' + fmtDate(prev.date) + '.'); }
+
+  // Preise / neue Programme
+  const offers = $('ocrOffers'); offers.innerHTML = '';
+  const nKnown = settings.preise.length;
+  rows.forEach(x => {
+    if (x.preis == null) return;
+    if (x.num <= nKnown) {
+      const sp = num(settings.preise[x.num - 1]);
+      if (Math.abs(sp - x.preis) > 0.004) {
+        if (r.priceUpd[x.num] == null) r.priceUpd[x.num] = true;
+        const cb = el('input', { type: 'checkbox', id: 'ocrPrice' + x.num }); cb.checked = !!r.priceUpd[x.num];
+        cb.addEventListener('change', () => { r.priceUpd[x.num] = cb.checked; });
+        offers.append(el('div', { class: 'offer' }, el('label', { for: 'ocrPrice' + x.num }, [cb,
+          el('span', {}, 'P' + x.num + ': Preis auf dem Beleg ' + fmt(x.preis) + ' CHF, in den Einstellungen ' + fmt(sp) + ' CHF. Preis aktualisieren (für diesen Tag und neue Tage)')])));
+        mark(`[data-ocr="preis-${x.num}"]`, 'warn');
+      } else delete r.priceUpd[x.num];
+    } else if (x.preis > 0) {
+      if (r.addProg[x.num] == null) r.addProg[x.num] = true;
+      const cb = el('input', { type: 'checkbox', id: 'ocrAdd' + x.num }); cb.checked = !!r.addProg[x.num];
+      cb.addEventListener('change', () => { r.addProg[x.num] = cb.checked; });
+      offers.append(el('div', { class: 'offer' }, el('label', { for: 'ocrAdd' + x.num }, [cb,
+        el('span', {}, 'Neues Programm P' + x.num + ' mit Preis ' + fmt(x.preis) + ' CHF gefunden. Programm hinzufügen (Einstellungen, App, CSV und PDF)')])));
+    }
+  });
+}
+
+async function ocrApply() {
+  const r = ocrReview; if (!r) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !validDateStr(r.date)) { alert('Bitte ein gültiges Datum eintragen.'); return; }
+  const target = r.date;
+  // Zieltag laden (falls anderes Datum)
+  if (target !== currentDate) {
+    const stored = await Storage.loadDay(target);
+    if (stored && !confirm('Für den ' + fmtDate(target) + ' gibt es schon eine Abrechnung. Zähler mit den Werten vom Beleg überschreiben?')) return;
+    currentDate = target;
+    day = normalizeDay(stored, target);
+  }
+  const rows = r.rows.map(x => ({ num: x.num, preis: parseInputNum(x.preis), waesche: parseInputNum(x.waesche), umsatz: parseInputNum(x.umsatz) }));
+  const maxNum = rows.reduce((m, x) => Math.max(m, x.num), 0);
+  // neue Programme hinzufügen (Einstellungen + dieser Tag)
+  for (let n = settings.preise.length + 1; n <= maxNum; n++) {
+    const x = rows.find(y => y.num === n);
+    if (x && r.addProg[n]) settings.preise.push(r2(x.preis || 0));
+  }
+  saveSettings();
+  // Tag auf benötigte Programmanzahl bringen
+  const need = Math.max(day.programme.length, Math.min(maxNum, settings.preise.length), 9);
+  while (day.programme.length < need) day.programme.push(emptyProg());
+  while (day.preise.length < day.programme.length) day.preise.push(settings.preise[day.preise.length] != null ? settings.preise[day.preise.length] : 0);
+  // Preis aktualisieren
+  Object.keys(r.priceUpd).forEach(k => {
+    const i = +k - 1; const x = rows.find(y => y.num === +k);
+    if (r.priceUpd[k] && x && x.preis != null) { settings.preise[i] = r2(x.preis); if (i < day.preise.length) day.preise[i] = r2(x.preis); }
+  });
+  saveSettings();
+  // Ende-Zähler
+  rows.forEach(x => { const p = day.programme[x.num - 1]; if (p && x.waesche != null) p.ende = String(Math.round(x.waesche)); });
+  const summe = parseInputNum(r.summe);
+  if (summe != null) day.kasse.ende = s2(summe);
+  const w = parseInputNum(r.waeschEnde);
+  if (w != null) day.waesche.ende = String(Math.round(w));
+  // Start vom vorherigen gespeicherten Tag
+  const prev = await ocrPrevDay(target);
+  let nStart = 0;
+  if (prev) {
+    prev.day.programme.forEach((p, i) => { if (day.programme[i] && filled(p.ende)) { day.programme[i].start = p.ende; nStart++; } });
+    // neues Programm, das es am Vortag noch nicht gab: Start = 0
+    day.programme.forEach((p, i) => { if (i >= prev.day.programme.length && !filled(p.start)) { p.start = '0'; nStart++; } });
+    if (filled(prev.day.waesche.ende)) { day.waesche.start = prev.day.waesche.ende; nStart++; }
+    if (filled(prev.day.kasse.ende)) { day.kasse.start = prev.day.kasse.ende; nStart++; }
+  }
+  await persist();
+  savedList = await Storage.listDays();
+  renderAll(); renderSavedDays(); renderSettings();
+  ocrClose();
+  showTab('tag'); showPage(0);
+  toast('Kassenbeleg vom ' + fmtDate(target) + ' übernommen' + (prev ? ' (Start vom ' + fmtDate(prev.date) + ')' : '') + (w == null ? '. Waschzählerstand bitte noch eintragen.' : '.'));
+}
+
+$('ocrBtn').addEventListener('click', () => $('ocrFile').click());
+$('ocrGalleryBtn').addEventListener('click', () => $('ocrGallery').click());
+['ocrFile', 'ocrGallery'].forEach(id => $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; ocrHandleFile(f); }));
 
 /* =====================================================================
    START
