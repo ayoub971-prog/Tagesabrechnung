@@ -165,6 +165,27 @@
   .ovl .side-badge{display:inline-block;font-size:14px;font-weight:700;border-radius:8px;padding:3px 8px;margin-bottom:6px;background:var(--pri2);color:var(--pri)}
   .offer.susp{border-color:var(--bad);background:#fff5f5}
   button.neuer-tag{width:100%;margin-top:10px;font-size:18px;min-height:52px}
+  details.ocr-fold{padding:0 12px}
+  details.ocr-fold > summary{list-style:none;cursor:pointer;font-weight:700;font-size:16px;color:var(--pri);padding:10px 0;display:flex;align-items:center;gap:6px}
+  details.ocr-fold > summary::-webkit-details-marker{display:none}
+  details.ocr-fold > summary .arr{margin-left:auto;transition:transform .15s}
+  details.ocr-fold[open] > summary .arr{transform:rotate(90deg)}
+  details.ocr-fold .ocr-two{margin-bottom:10px}
+  .prog .calc{margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--pri2);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;text-align:center;line-height:1.35}
+  .prog .calc b{font-size:17px}
+  .prog .top .price{border:0;background:none;font:inherit;font-weight:600;color:var(--mut);padding:2px 0;cursor:pointer}
+  .info.src{color:var(--mut)}
+  .lock-ico{font-size:17px}
+  .lock-bar{display:flex;gap:8px;margin:4px 0 10px}
+  .lock-bar .btn{flex:1;min-height:50px;font-size:17px}
+  .lock-state{margin:0 0 8px;font-weight:600}
+  .price-row{display:grid;grid-template-columns:64px 1fr 46px 40px;gap:8px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+  .price-row .pn{font-weight:800;font-size:20px}
+  .price-row input{font-size:26px;font-weight:700;text-align:right;min-height:56px}
+  .price-row input[readonly]{background:#f1f4f6;color:#33424c}
+  .price-row .lk{font-size:20px;text-align:center}
+  .price-row .chf{font-weight:600;color:var(--mut)}
+  #preisRows input[readonly]{background:#f1f4f6;color:#33424c}
   .carry-hint{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff6e5;color:var(--warn);font-size:15px;font-weight:600}
 </style>
 </head>
@@ -203,7 +224,8 @@
   <div id="pages">
     <!-- 1 Programme -->
     <section class="pg" data-pg="prog">
-      <div class="card ocr-card">
+      <details class="card ocr-card ocr-fold" id="ocrFold">
+        <summary>📷 Beleg fotografieren <span class="arr">▸</span></summary>
         <div class="ocr-two">
           <div class="ocr-opt" data-side="start">
             <div class="ocr-t">Beleg Vortag<br><span>→ Zähler Start</span></div>
@@ -219,7 +241,7 @@
         <input type="file" id="ocrFile" accept="image/*" capture="environment" class="hidden">
         <input type="file" id="ocrGallery" accept="image/*" class="hidden">
         <p class="note" style="margin:8px 0 0">Der Beleg vom Vortag füllt die Start-Zähler, der Beleg von heute die Ende-Zähler. Gelesen wird direkt auf dem Gerät (auch offline), vor dem Übernehmen kommt eine Kontrolle.</p>
-      </div>
+      </details>
       <div class="card">
         <h2>Waschzählerstand gesamt <span class="sum" id="sumWaesche"></span></h2>
         <div class="g3" style="grid-template-columns:1fr 1fr 1fr">
@@ -237,7 +259,8 @@
           <div class="f" style="text-align:right"><span class="lbl">Umsatz Waschstrasse</span><b id="waschUmsatz" style="font-size:20px"></b></div>
         </div>
         <div class="info hidden" id="kaInfo"></div>
-        <p class="note">Ende − Start = Umsatz Waschstrasse (Kommastellen erlaubt). Ohne Zähler wird die Summe der Programme P1–P9 verwendet.</p>
+        <div class="info src hidden" id="kaSrc"></div>
+        <p class="note">Ende − Start = Umsatz Waschstrasse (Kommastellen erlaubt). Ohne Zähler wird die Summe der Programme verwendet.</p>
       </div>
       <div class="card">
         <h2>Programme <span class="sum" id="sumProg"></span></h2>
@@ -371,6 +394,21 @@
         </div>
       </div>
     </section>
+
+    <!-- 10 Preise -->
+    <section class="pg" data-pg="preise">
+      <div class="card">
+        <h2>Preise Programme <span class="lock-ico" id="priceLockIco">🔒</span></h2>
+        <div class="lock-bar">
+          <button class="btn" type="button" id="priceUnlock">🔒 Preise ändern</button>
+          <button class="btn pri hidden" type="button" id="priceSave">Speichern</button>
+        </div>
+        <p class="note lock-state" id="priceLockState"></p>
+        <div id="preisPageRows"></div>
+        <div class="actions price-add hidden" style="margin-top:8px"><button class="btn" type="button" id="addProgramPage">+ Programm</button></div>
+        <p class="note">Ein neuer Preis gilt für den geöffneten Tag (<span id="preisPageDate"></span>) und für neue Tage. Frühere gespeicherte Tage behalten ihre Preise.</p>
+      </div>
+    </section>
   </div>
 </section>
 
@@ -398,9 +436,13 @@
     <input id="nameInput" autocomplete="off" aria-label="Name">
   </div>
   <div class="card">
-    <h2>Preise Programme</h2>
+    <h2>Preise Programme <span class="lock-ico" id="priceLockIco2">🔒</span></h2>
+    <div class="lock-bar">
+      <button class="btn" type="button" id="priceUnlock2">🔒 Preise ändern</button>
+      <button class="btn pri hidden" type="button" id="priceSave2">Speichern</button>
+    </div>
     <table class="cash"><tbody id="preisRows"></tbody></table>
-    <div class="actions" style="margin-top:8px"><button class="btn" id="addProgram">+ Programm</button></div>
+    <div class="actions price-add hidden" style="margin-top:8px"><button class="btn" id="addProgram">+ Programm</button></div>
     <p class="note">Ein neuer Preis gilt für den geöffneten Tag und für neue Tage. Frühere gespeicherte Tage behalten ihre Preise.</p>
   </div>
   <div class="card">
@@ -781,6 +823,7 @@ function renderAll() {
   $('kaStart').value = day.kasse.start; $('kaEnde').value = day.kasse.ende;
   $('kartenNr').value = day.kartenNr; $('bemerk').value = day.bemerkungen;
   renderProgramme(); renderBon(); renderKarten(); renderStaub(); renderZusatz(); renderAusz(); renderCash();
+  renderPricePage(); renderSettingsPrices();
   recalc();
 }
 
@@ -788,7 +831,9 @@ function renderProgramme() {
   const c = $('progRows'); c.innerHTML = '';
   day.programme.forEach((p, i) => {
     const box = el('div', { class: 'prog', 'data-prog': i });
-    box.append(el('div', { class: 'top' }, [el('span', {}, 'P' + (i + 1)), el('span', { class: 'price' }, fmt(num(day.preise[i])) + ' CHF')]));
+    const priceBtn = el('button', { class: 'price', type: 'button', 'data-price': i, title: 'Preis auf der Seite Preise ändern' }, '🔒 ' + fmt(num(day.preise[i])) + ' CHF');
+    priceBtn.addEventListener('click', () => showPage(PAGES.findIndex(p => p.id === 'preise')));
+    box.append(el('div', { class: 'top' }, [el('span', {}, 'P' + (i + 1)), priceBtn]));
     box.append(el('div', { class: 'g3' }, [
       fld('Zähler Start', intInput(p.start, v => { p.start = v; day.carryFrom = null; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Start', 'data-start': i })),
       fld('Zähler Ende', intInput(p.ende, v => { p.ende = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Ende', 'data-ende': i, class: 'num ende' })),
@@ -799,6 +844,7 @@ function renderProgramme() {
       fld('Trinkgeld CHF', numInput(p.trink, v => { p.trink = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Trinkgeld', 'data-ptr': i })),
       fld('Bon Anzahl', intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Bon Anzahl', 'data-pbon': i }))
     ]));
+    box.append(el('div', { class: 'calc', 'data-calc': i }));
     box.append(el('div', { class: 'res', 'data-pres': i }));
     box.append(el('div', { class: 'wmsg hidden', 'data-warn': i }, 'Ende ist kleiner als Start!'));
     c.append(box);
@@ -903,7 +949,8 @@ const PAGES = [
   { id: 'zusatz', name: 'Zusatzartikel',   sub: c => fmt(c.zusatzTot) },
   { id: 'ausz',   name: 'Auszahlungen',    sub: c => fmt(c.abzug) },
   { id: 'bar',    name: 'Bargeld',         sub: c => fmt(c.barGezaehlt) },
-  { id: 'zus',    name: 'Zusammenfassung', sub: c => fmt(c.differenz), cls: c => Math.abs(c.differenz) < 0.005 ? 'ok' : 'bad' }
+  { id: 'zus',    name: 'Zusammenfassung', sub: c => fmt(c.differenz), cls: c => Math.abs(c.differenz) < 0.005 ? 'ok' : 'bad' },
+  { id: 'preise', name: 'Preise',          sub: c => pricesUnlocked ? '🔓 offen' : '🔒 gesperrt' }
 ];
 function buildPageMenu() {
   const m = $('pageMenu'); m.innerHTML = '';
@@ -925,6 +972,7 @@ function buildPageMenu() {
 }
 function showPage(i) {
   i = Math.max(0, Math.min(PAGES.length - 1, i));
+  if (pricesUnlocked && PAGES[currentPage] && PAGES[currentPage].id === 'preise' && i !== currentPage) { pricesUnlocked = false; renderPriceLock(); }
   currentPage = i;
   qa('.pg').forEach((sec, k) => sec.classList.toggle('on', k === i));
   qa('.chip').forEach((b, k) => b.classList.toggle('on', k === i));
@@ -949,6 +997,10 @@ function recalc() {
   c.prog.rows.forEach((p, i) => {
     setT('[data-anzahl="' + i + '"]', 'Anzahl: ' + p.anzahl);
     setT('[data-umsatz="' + i + '"]', fmt(p.total));
+    const pr = day.programme[i];
+    const calcEl = q('[data-calc="' + i + '"]');
+    if (calcEl) calcEl.textContent = (filled(pr.ende) ? pr.ende : '…') + ' − ' + (filled(pr.start) ? pr.start : '…') + ' = ' + p.anzahl + ' × ' + fmt(p.preis) + ' = ';
+      calcEl.append(el('b', {}, fmt(p.total) + ' CHF'));
     q('[data-pres="' + i + '"]').innerHTML = '<span>EC <b>' + fmt(p.ecTot) + '</b></span><span>Bon <b>' + fmt(p.bonTot) + '</b></span><span>Bar <b>' + fmt(p.bar) + '</b></span>';
     q('[data-prog="' + i + '"]').classList.toggle('warn', p.warn);
     q('[data-warn="' + i + '"]').classList.toggle('hidden', !p.warn);
@@ -961,8 +1013,11 @@ function recalc() {
     ['Bon Total Fr. (' + c.prog.bonAnz + ')', c.prog.bonTot]]);
   // Kassen-Umsatzzähler
   setT('#waschUmsatz', fmt(c.waschstrasse)); setT('#sumKasse', fmt(c.waschstrasse));
-  $('kaInfo').textContent = 'Summe P1–P9: ' + fmt(c.prog.total) + ' (weicht vom Zähler ab)';
+  $('kaInfo').textContent = '⚠ Kassen-Umsatzzähler ' + fmt(c.kasseDiff) + ' ≠ Summe Programme ' + fmt(c.prog.total) + ' · Differenz ' + fmt(r2(c.kasseDiff - c.prog.total)) + '. Bitte Zählerstände und Preise prüfen.';
   $('kaInfo').classList.toggle('hidden', !c.kasseCheck);
+  const src = $('kaSrc');
+  src.textContent = c.kasseCheck ? '' : (c.kasseHas ? '✓ Stimmt mit der Summe der Programme überein.' : 'Kassen-Umsatzzähler leer → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').');
+  src.classList.toggle('hidden', c.kasseCheck);
   // Waschzähler
   setT('#waTotal', String(c.waAnzahl)); setT('#sumWaesche', c.waHas ? c.waAnzahl + ' Autos' : '');
   const waWarn = c.waHas && c.waAnzahl < 0;
@@ -1138,29 +1193,89 @@ function addProgram(preis) {
   saveSettings();
   const i = settings.preise.length - 1;
   if (day && day.programme.length === i) { day.programme.push(emptyProg()); day.preise.push(settings.preise[i]); }
-  renderSettings(); renderProgramme(); renderBon(); recalc(); persist();
+  renderSettings(); renderProgramme(); renderBon(); renderPricePage(); recalc(); persist();
 }
 function removeProgram(i) {
   if (i < 9 || i !== settings.preise.length - 1) return;
   if (!confirm('P' + (i + 1) + ' aus den Einstellungen entfernen? Bereits gespeicherte Tage behalten ihre Werte.')) return;
   settings.preise.splice(i, 1);
-  saveSettings(); renderSettings();
+  saveSettings(); renderSettings(); renderPricePage();
+}
+/* =====================================================================
+   PREISE: gesperrt, bis "Preise ändern" bestätigt wird; "Speichern" sperrt wieder
+   ===================================================================== */
+let pricesUnlocked = false;
+// Preis für Programm i des geöffneten Tages (alte Tage behalten ihre eigenen Preise)
+function dayPrice(i) {
+  if (day && i < day.preise.length && day.preise[i] != null) return num(day.preise[i]);
+  return num(settings.preise[i]);
+}
+function priceCount() { return Math.max(settings.preise.length, day ? day.preise.length : 0); }
+function setPrice(i, v) {
+  if (!pricesUnlocked || !filled(v)) return;
+  const val = r2(num(v));
+  settings.preise[i] = val; saveSettings();
+  if (day && i < day.programme.length) day.preise[i] = val;   // gilt für den geöffneten Tag
+  // andere Preis-Eingaben (Mehr / Seite Preise) angleichen, ohne das gerade bearbeitete Feld
+  qa('[data-priceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(val); });
+  qa('[data-price="' + i + '"]').forEach(x => { x.textContent = '🔒 ' + fmt(val) + ' CHF'; });
+  renderBon(); recalc(); persist();
+}
+function unlockPrices() {
+  if (!confirm('Preise wirklich ändern?')) return;
+  pricesUnlocked = true; renderPriceLock();
+}
+function lockPrices() {
+  pricesUnlocked = false; renderPriceLock();
+  toast('Preise gespeichert und gesperrt.');
+}
+function renderPriceLock() {
+  const lk = pricesUnlocked ? '🔓' : '🔒';
+  ['priceLockIco', 'priceLockIco2'].forEach(id => { if ($(id)) $(id).textContent = lk; });
+  ['priceUnlock', 'priceUnlock2'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', pricesUnlocked); });
+  ['priceSave', 'priceSave2'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !pricesUnlocked); });
+  qa('.price-add').forEach(x => x.classList.toggle('hidden', !pricesUnlocked));
+  qa('[data-priceinp]').forEach(x => { if (pricesUnlocked) x.removeAttribute('readonly'); else x.setAttribute('readonly', ''); });
+  qa('.price-row .lk').forEach(x => { x.textContent = lk; });
+  const st = $('priceLockState');
+  if (st) st.textContent = pricesUnlocked ? '🔓 Entsperrt – Preise können geändert werden. Danach „Speichern“ tippen.' : '🔒 Preise sind gesperrt. Zum Ändern „Preise ändern“ tippen.';
+  renderPricePage();
+  renderSettingsPrices();
+  recalc();
+}
+function renderPricePage() {
+  const c = $('preisPageRows'); if (!c) return;
+  c.innerHTML = '';
+  $('preisPageDate').textContent = fmtDate(currentDate);
+  for (let i = 0; i < priceCount(); i++) {
+    const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1) + ' (Seite Preise)', 'data-priceinp': i });
+    if (!pricesUnlocked) inp.setAttribute('readonly', '');
+    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
+    const row = el('div', { class: 'price-row' }, [
+      el('span', { class: 'pn' }, 'P' + (i + 1)), inp, el('span', { class: 'chf' }, 'CHF'),
+      el('span', { class: 'lk' }, pricesUnlocked ? '🔓' : '🔒')
+    ]);
+    if (pricesUnlocked && i >= 9 && i === settings.preise.length - 1 && i === priceCount() - 1) {
+      row.style.gridTemplateColumns = '64px 1fr 46px 40px 44px';
+      row.append(delBtn(() => removeProgram(i)));
+    }
+    c.append(row);
+  }
+}
+function renderSettingsPrices() {
+  const pr = $('preisRows'); pr.innerHTML = '';
+  for (let i = 0; i < priceCount(); i++) {
+    const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1), 'data-priceinp': i });
+    if (!pricesUnlocked) inp.setAttribute('readonly', '');
+    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
+    const cells = [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF ' + (pricesUnlocked ? '🔓' : '🔒'))];
+    if (pricesUnlocked && i >= 9 && i === settings.preise.length - 1) cells.push(el('td', {}, delBtn(() => removeProgram(i))));
+    pr.append(el('tr', {}, cells));
+  }
 }
 function renderSettings() {
   $('nameInput').value = settings.name;
-  const pr = $('preisRows'); pr.innerHTML = '';
-  settings.preise.forEach((p, i) => {
-    const inp = numInput(s2(p), v => {
-      if (!filled(v)) return;
-      settings.preise[i] = r2(num(v)); saveSettings();
-      if (i < day.preise.length) day.preise[i] = settings.preise[i];   // gilt für den geöffneten Tag
-      renderProgramme(); renderBon(); recalc(); persist();
-    }, { 'aria-label': 'Preis P' + (i + 1) });
-    inp.addEventListener('blur', () => { inp.value = s2(settings.preise[i]); });
-    const cells = [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF')];
-    if (i >= 9 && i === settings.preise.length - 1) cells.push(el('td', {}, delBtn(() => removeProgram(i))));
-    pr.append(el('tr', {}, cells));
-  });
+  renderSettingsPrices();
   const ar = $('artikelRows'); ar.innerHTML = '';
   settings.artikel.forEach((a, i) => {
     ar.append(el('div', { class: 'item' }, [
@@ -1461,6 +1576,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 function showTab(name) {
+  if (pricesUnlocked && name !== 'mehr' && !$('tab-mehr').classList.contains('hidden')) { pricesUnlocked = false; renderPriceLock(); }
   ['tag', 'monat', 'mehr'].forEach(t => {
     $('tab-' + t).classList.toggle('hidden', t !== name);
     q('nav.tabs button[data-tab="' + t + '"]').classList.toggle('on', t === name);
@@ -1492,6 +1608,9 @@ $('addKarte').addEventListener('click', () => { day.karten.push(emptyKarte(''));
 $('addZusatz').addEventListener('click', () => { day.zusatz.push(emptyZusatz()); renderZusatz(); onChange(); focusLast('#zusatzRows .item:last-child input'); });
 $('addAusz').addEventListener('click', () => { day.auszahlungen.push({ text: '', betrag: '' }); renderAusz(); onChange(); focusLast('#auszRows input'); });
 $('addProgram').addEventListener('click', () => addProgram(0));
+$('addProgramPage').addEventListener('click', () => addProgram(0));
+['priceUnlock', 'priceUnlock2'].forEach(id => $(id).addEventListener('click', unlockPrices));
+['priceSave', 'priceSave2'].forEach(id => $(id).addEventListener('click', lockPrices));
 $('addArtikel').addEventListener('click', () => { settings.artikel.push({ name: '', nr: '', wert: '' }); saveSettings(); renderSettings(); });
 $('addKartenWert').addEventListener('click', () => { settings.kartenWerte.push(''); saveSettings(); renderSettings(); });
 $('takePrev').addEventListener('click', takePrevCounters);

@@ -1,6 +1,6 @@
 // Offline-Cache der App-Dateien (Daten liegen im localStorage).
 // Netzwerk zuerst (neue Version wird sofort geladen), sonst Cache (offline).
-const CACHE = 'wsabr-v5';
+const CACHE = 'wsabr-v6';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './jspdf.umd.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
