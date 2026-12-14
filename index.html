@@ -544,7 +544,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v12';          // = Name des Service-Worker-Caches (wsabr-v12)
+const APP_VERSION = 'v13';          // = Name des Service-Worker-Caches (wsabr-v13)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -2032,13 +2032,22 @@ function drawPdfPage(doc, date, d, c, o) {
   const Q = [];
   const X = (v) => OX + v, Y = (v) => OY + v * K;
   // Zelle: x,y,w,h (Blatt-mm), Text (String oder Array), Schriftgrösse, Optionen {f: Grauwert 0..1, b: false=normal, a: 'l'|'r', nb: ohne Rand, lw, cx: Textmitte (Blatt-x), dy, wrap}
+  // v13: nl/nr/nt/nbm = linke/rechte/obere/untere Seite nicht zeichnen (wie auf dem Original-Blatt)
   const cell = (x, y, w, h, t, fs, p) => { Q.push({ x, y, w, h, t, fs: fs || 9, p: p || {} }); PDF_MAXY = Math.max(PDF_MAXY, OY + (y + h) * K); };
   // v12: keine grauen Flächen mehr (Hintergrund weiss); nur f: 0 = schwarze Balken (dicke Linien links am Programmblock)
   const grey = (f) => { const v = Math.round(f * 255); doc.setFillColor(v, v, v); };
   const flush = () => {
     Q.forEach(q => { if (q.p.f === 0) { grey(0); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'F'); } });
     doc.setDrawColor(0, 0, 0);
-    Q.forEach(q => { if (q.p.nb) return; doc.setLineWidth(q.p.lw || 0.25); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'S'); });
+    Q.forEach(q => {
+      if (q.p.nb) return; doc.setLineWidth(q.p.lw || 0.25);
+      const x0 = X(q.x), y0 = Y(q.y), x1 = X(q.x) + q.w, y1 = Y(q.y) + q.h * K, p = q.p;
+      if (!(p.nl || p.nr || p.nt || p.nbm)) { doc.rect(x0, y0, q.w, q.h * K, 'S'); return; }
+      if (!p.nt) doc.line(x0, y0, x1, y0);
+      if (!p.nbm) doc.line(x0, y1, x1, y1);
+      if (!p.nl) doc.line(x0, y0, x0, y1);
+      if (!p.nr) doc.line(x1, y0, x1, y1);
+    });
     doc.setTextColor(0, 0, 0);
     Q.forEach(q => {
       const p = q.p;
@@ -2220,9 +2229,11 @@ function drawPdfPage(doc, date, d, c, o) {
   const yT = yR + nP * hP;
   cell(pc[0], yT, pw(0) + pw(1), 4.7, '', 9, { f: 1 }); cell(pc[2], yT, pw(2), 4.7, String(c.prog.anzahl), 8.8, { f: 0.87 }); cell(pc[3], yT, pw(3), 4.7, '', 9, { f: 1 });
   cell(pc[4], yT, pw(4), 4.7, 'Gesamte Trnkgeld', 6.2, { f: 0.96 }); cell(pc[5], yT, pw(5), 4.7, P2(c.trinkTotal), 8.5, { f: 1 });
-  cell(pc[6], yT, pw(6), 4.7, '', 9, { f: 1 }); cell(pc[7], yT, pw(7), 4.7, P2(c.prog.ecTot), 11.8, { f: 1, ov: true, nb: true });
-  cell(pc[8], yT, pw(8), 4.7, '', 9, { f: 1 });
-  cell(pc[9], yT, pw(9), 15, P2(c.prog.bonTot), 8.3, { f: 0.81, dy: 4.3 });
+  // v13: die leeren Zellen rechts neben 10.50 und neben 343.00 haben auf dem Original keinen Rahmen
+  cell(pc[6], yT, pw(6), 4.7, '', 9, { f: 1, nb: true }); cell(pc[7], yT, pw(7), 4.7, P2(c.prog.ecTot), 11.8, { f: 1, ov: true, nb: true });
+  cell(pc[8], yT, pw(8), 4.7, '', 9, { f: 1, nb: true });
+  // v13: Bon-Summe ohne Rahmen (Original nur grau hinterlegt), Zahl auf Höhe von "EC Tagesumsatz"
+  cell(pc[9], yT, pw(9), 15, P2(c.prog.bonTot), 8.3, { f: 0.81, nb: true, dy: 2.2 });
   const yE = yT + 4.7;
   cell(0.5, yE, 40.7, 18.5, '', 9, { f: 0.94, nb: true });
   cell(41.2, yE, 16.8, 9.8, P2(c.prog.total), 8, { f: 0.8, nb: true });
@@ -2276,15 +2287,15 @@ function drawPdfPage(doc, date, d, c, o) {
   cell(202.5, yMz, 26, 5, 'Münzen', 8.4, { f: 1, nb: true, cx: 213.5 }); cell(228.5, yMz, 8.3, 5, '', 9, { f: 0.8 });
   cell(236.8, yMz, 11.7, 5, P2(c.muenzen), 8.8, { f: 0.8 }); cell(248.5, yMz, 12.5, 5, P2(c.muenzen), 8.8, { f: 1 });
   const yTB = yMz + 5;
-  cell(198.7, yTB, 30.1, 13.55, 'Total Bar Fr.-', 9.4, { f: 0.83 }); cell(228.8, yTB, 32.2, 13.55, P2(c.barGezaehlt), 11.1, { f: 0.84, cx: 244.5 });
+  cell(198.7, yTB, 30.1, 13.55, 'Total Bar Fr.-', 9.4, { f: 0.83, nl: true }); cell(228.8, yTB, 32.2, 13.55, P2(c.barGezaehlt), 11.1, { f: 0.84, cx: 244.5 });
   const yBl = yTB + 13.55;
-  cell(198.7, yBl, 30.1, 5.5, PDF_SHOW_DIFF_BAR ? 'Differenz Bar Fr.' : '', 7, { f: 0.85, a: 'l' }); cell(228.8, yBl, 32.2, 5.5, PDF_SHOW_DIFF_BAR ? P2(c.differenz) : '', 8.5, { f: 0.85 });
+  cell(198.7, yBl, 30.1, 5.5, PDF_SHOW_DIFF_BAR ? 'Differenz Bar Fr.' : '', 7, { f: 0.85, a: 'l', nl: true }); cell(228.8, yBl, 32.2, 5.5, PDF_SHOW_DIFF_BAR ? P2(c.differenz) : '', 8.5, { f: 0.85 });
   const yS = yBl + 5.5, sRows = [['Waschstrasse', c.barAnteile.wasch, 0.82, 0.82], ['Waschkarten', c.barAnteile.karten, 1, 1], ['Zusatzartikel', c.barAnteile.zusatz, 0.68, 0.73], ['Staubsauger', c.barAnteile.staub, 0.83, 0.87]];
   sRows.forEach((r, i) => {
     const y = yS + i * 4.8;
-    cell(198.7, y, 30.1, 4.8, r[0], 9.1, { f: r[2], cx: 213.7 }); cell(228.8, y, 32.2, 4.8, P2(r[1]), 10.7, { f: r[3] });
+    cell(198.7, y, 30.1, 4.8, r[0], 9.1, { f: r[2], cx: 213.7, nl: true }); cell(228.8, y, 32.2, 4.8, P2(r[1]), 10.7, { f: r[3] });
   });
-  const yFR = yS + 4 * 4.8 + 5.0;
+  const yFR = yS + 4 * 4.8 + 4.1;   // v13: FR.- Tabelle beginnt auf Höhe der Zeile "Differenz EC" wie im Original
   muenzShown.forEach((dn, i) => {
     const k = denomKey(dn), y = yFR + i * 4.55;
     cell(198.7, y, 18.5, 4.55, 'FR .-', 10.8, { f: 1 }); cell(217.2, y, 11.4, 4.55, G(dn), 9.7, { f: 1 });
@@ -2296,8 +2307,9 @@ function drawPdfPage(doc, date, d, c, o) {
   // ---------- unten links: Differenz EC, Mitteilungen, Fusszeile ----------
   const yD = Math.max(163.5 + dA + dP, ym + 14 + 3);
   cell(0.5, yD, 29.8, 5, '', 9, { f: 0.7 }); cell(30.3, yD, 34.9, 5, 'Differenz EC  Fr.-', 12, { f: 0.74 });
-  cell(65.2, yD, 27.4, 5, P2(c.ecDiff === null ? 0 : c.ecDiff), 9, { f: 1 });
-  cell(92.6, yD, 107.8, 5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : returFr.-', 8.4, { a: 'l', f: 1 });
+  // v13: Differenz EC bleibt leer, wenn 0 (oder kein Terminal-Wert) – wie auf dem Original
+  cell(65.2, yD, 27.4, 5, (c.ecDiff === null || Math.abs(c.ecDiff) < 0.005) ? '' : P2(c.ecDiff), 9, { f: 1 });
+  cell(92.6, yD, 198.7 - 92.6, 5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : returFr.-', 8.4, { a: 'l', f: 1 });   // v13: endet an der FR.- Tabelle
   const aTop = yD + 5;
   let notes = [];
   if (filled(d.bemerkungen)) {
@@ -2313,7 +2325,7 @@ function drawPdfPage(doc, date, d, c, o) {
   notes.forEach((n, i) => {
     const v = n.fs * 0.3528 * 0.75;
     if (i === 0) ncy = 2.5 + v / 2;
-    else { const pv = notes[i - 1].fs * 0.3528 * 0.75; ncy += 0.5 * (pv + v) + (n.fs >= 15 ? 6.1 : 3 + (n.fs - 9) * 0.2); }
+    else { const pv = notes[i - 1].fs * 0.3528 * 0.75; ncy += 0.5 * (pv + v) + (n.fs >= 15 ? 5.2 : 3 + (n.fs - 9) * 0.2); }   // v13: Abstand wie im Original
     n.cy = ncy; noteBot = ncy + v / 2 + 1.3;
   });
   const noteH = Math.max(18, noteBot);
@@ -2322,10 +2334,26 @@ function drawPdfPage(doc, date, d, c, o) {
   // Fusszeile
   const sold = c.karten.map((k, i) => [d.karten[i], k]).filter(x => x[0] && (x[1].barAnz + x[1].ecAnz) > 0).map(x => raw(x[0].wert));
   const nr = d.kartenNr || '';
-  const ftxt = 'Verkaufte waschkarten Stück   *Fr.-  ' + (sold[0] || '') + '  Nr. -' + nr + '   *Fr-  ' + sold.slice(1).join(', ') + (sold.length > 1 ? '  ' : '') + 'Nr.-';
   cell(0.3, yF, 40.9, 4.6, 'Waschkarten Nr.-', 11, { f: 1, lw: 0.38 });
-  cell(41.2, yF, 176.8, 4.6, ftxt, 10.4, { f: 1, lw: 0.38 });
-  cell(218, yF, 43, 4.6, G(c.muenzen), 10.6, { f: 0.86, lw: 0.38 });
+  cell(41.2, yF, 176.3, 4.6, '', 10.4, { f: 1, lw: 0.38 });
+  // v13: Fusszeilen-Text an festen Positionen wie im Original (auch wenn Wert/Nr. leer sind, verschiebt sich nichts)
+  const ft = (x, t, o) => { if (t !== '' && t != null) cell(x, yF, 1, 4.6, t, 10.4, Object.assign({ nb: true, a: 'l', ov: true }, o || {})); };
+  ft(70.2, 'Verkaufte waschkarten Stück');
+  ft(122.5, '*Fr.-');
+  ft(131.6, sold[0] || '');
+  ft(139.3, 'Nr.');
+  ft(146.3, '-' + nr);
+  ft(172.0, '*Fr-');
+  let xNr = 180.8;
+  if (sold.length > 1) {
+    const more = sold.slice(1).join(', ');
+    ft(178.9, more);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10.4);
+    xNr = 178.9 + 1.2 + doc.getTextWidth(more) + 1.5;
+  }
+  ft(xNr, 'Nr.-');
+  // v13: Münzen-Summe in der Fusszeile beginnt bei der Spalte der FR.- Werte (x 217.5) wie im Original
+  cell(217.5, yF, 43.5, 4.6, G(c.muenzen), 10.6, { f: 0.86, lw: 0.38 });
   flush();
   return { maxY: PDF_MAXY, hidden: hid };
 }
