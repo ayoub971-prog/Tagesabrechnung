@@ -544,7 +544,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v11';          // = Name des Service-Worker-Caches (wsabr-v11)
+const APP_VERSION = 'v12';          // = Name des Service-Worker-Caches (wsabr-v12)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -1961,7 +1961,7 @@ async function monthCsv(m) {
    PDF  (jsPDF lokal: jspdf.umd.min.js, funktioniert offline)
    ===================================================================== */
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-const PDF_SHOW_DIFF_BAR = true;   // eine Zeile "Differenz Bar Fr." im PDF (steht nicht auf dem Excel-Blatt)
+const PDF_SHOW_DIFF_BAR = false;  // v12: keine Zeile "Differenz Bar Fr." im PDF (steht nicht auf dem Excel-Blatt); die Zeile bleibt als leere weisse Zeile stehen
 // PDF-Zahlenformate wie im Excel: P2 = zwei Nachkommastellen (663.50), G = "Standard" (663.5, 200, 3325531.5), ohne Tausendertrennzeichen
 const P2 = (n) => r2(n).toFixed(2);
 const G = (n) => String(r2(num(n)));
@@ -2033,11 +2033,12 @@ function drawPdfPage(doc, date, d, c, o) {
   const X = (v) => OX + v, Y = (v) => OY + v * K;
   // Zelle: x,y,w,h (Blatt-mm), Text (String oder Array), Schriftgrösse, Optionen {f: Grauwert 0..1, b: false=normal, a: 'l'|'r', nb: ohne Rand, lw, cx: Textmitte (Blatt-x), dy, wrap}
   const cell = (x, y, w, h, t, fs, p) => { Q.push({ x, y, w, h, t, fs: fs || 9, p: p || {} }); PDF_MAXY = Math.max(PDF_MAXY, OY + (y + h) * K); };
+  // v12: keine grauen Flächen mehr (Hintergrund weiss); nur f: 0 = schwarze Balken (dicke Linien links am Programmblock)
   const grey = (f) => { const v = Math.round(f * 255); doc.setFillColor(v, v, v); };
   const flush = () => {
-    Q.forEach(q => { if (q.p.f != null && q.p.f < 1) { grey(q.p.f); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'F'); } });
+    Q.forEach(q => { if (q.p.f === 0) { grey(0); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'F'); } });
     doc.setDrawColor(0, 0, 0);
-    Q.forEach(q => { if (q.p.nb) return; doc.setLineWidth(q.p.lw || 0.18); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'S'); });
+    Q.forEach(q => { if (q.p.nb) return; doc.setLineWidth(q.p.lw || 0.25); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'S'); });
     doc.setTextColor(0, 0, 0);
     Q.forEach(q => {
       const p = q.p;
@@ -2071,7 +2072,7 @@ function drawPdfPage(doc, date, d, c, o) {
     });
   };
   const sum = (arr, f) => arr.reduce((t, r) => t + (num(f(r)) || 0), 0);
-  const TH = 0.35;   // dicke Aussenlinie
+  const TH = 0.45;   // dicke Aussenlinie
 
   // ---------- Zeilenzahlen / Verschiebungen ----------
   const shownK = Math.min(d.karten.length, o.maxK), shownZ = Math.min(d.zusatz.length, o.maxZ), shownA = Math.min(d.auszahlungen.length, o.maxA);
@@ -2112,7 +2113,7 @@ function drawPdfPage(doc, date, d, c, o) {
   }
   const yST = 22.6 + rS * hS;
   cell(0, yST, 27.7, 4.4, '', 9, { f: 0.9 }); cell(27.7, yST, 13.3, 4.4, G(c.staub), 8.5); cell(41, yST, 23.8, 4.4, '', 9, { f: 0.9 });
-  cell(0, 12.7, 64.8, yST + 4.4 - 12.7, '', 9, { lw: 0.22, f: 1 });
+  cell(0, 12.7, 64.8, yST + 4.4 - 12.7, '', 9, { lw: 0.3, f: 1 });
 
   // ---------- Waschkarten ----------
   cell(65, 13.4, 92.3, 4.4, 'Waschkarten', 8.2, { f: 0.77 });
@@ -2322,9 +2323,9 @@ function drawPdfPage(doc, date, d, c, o) {
   const sold = c.karten.map((k, i) => [d.karten[i], k]).filter(x => x[0] && (x[1].barAnz + x[1].ecAnz) > 0).map(x => raw(x[0].wert));
   const nr = d.kartenNr || '';
   const ftxt = 'Verkaufte waschkarten Stück   *Fr.-  ' + (sold[0] || '') + '  Nr. -' + nr + '   *Fr-  ' + sold.slice(1).join(', ') + (sold.length > 1 ? '  ' : '') + 'Nr.-';
-  cell(0.3, yF, 40.9, 4.6, 'Waschkarten Nr.-', 11, { f: 1, lw: 0.3 });
-  cell(41.2, yF, 176.8, 4.6, ftxt, 10.4, { f: 1, lw: 0.3 });
-  cell(218, yF, 43, 4.6, G(c.muenzen), 10.6, { f: 0.86, lw: 0.3 });
+  cell(0.3, yF, 40.9, 4.6, 'Waschkarten Nr.-', 11, { f: 1, lw: 0.38 });
+  cell(41.2, yF, 176.8, 4.6, ftxt, 10.4, { f: 1, lw: 0.38 });
+  cell(218, yF, 43, 4.6, G(c.muenzen), 10.6, { f: 0.86, lw: 0.38 });
   flush();
   return { maxY: PDF_MAXY, hidden: hid };
 }
