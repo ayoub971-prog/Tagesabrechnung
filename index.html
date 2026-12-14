@@ -180,6 +180,16 @@
   .lock-bar .btn{flex:1;min-height:50px;font-size:17px}
   .lock-state{margin:0 0 8px;font-weight:600}
   .price-row{display:grid;grid-template-columns:64px 1fr 46px 40px;gap:8px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+  .price-row2{grid-template-columns:96px 1fr 44px 32px;row-gap:6px}
+  .price-row2 .pname{grid-column:1 / -1;border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:2px}
+  .price-row2 .pl{font-size:16px;font-weight:600;color:var(--txt)}
+  .pname{font-size:23px;font-weight:800;line-height:1.2;color:var(--txt)}
+  .pname-td .pname{font-size:20px}
+  .pprice{font-size:14px;color:var(--mut);font-weight:600}
+  .prog .top{align-items:center}
+  input.fld-bad, .fld-bad{background:#ffc9c9 !important;border-color:#d32f2f !important;border-width:2px !important;color:#8e0000}
+  .wmsg.big-warn{font-weight:700}
+  .diff-box.bad2{background:#ffc9c9;border:2px solid #d32f2f;color:#8e0000}
   .price-row .pn{font-weight:800;font-size:20px}
   .price-row input{font-size:26px;font-weight:700;text-align:right;min-height:56px}
   .price-row input[readonly]{background:#f1f4f6;color:#33424c}
@@ -295,6 +305,19 @@
 
     <!-- 3 Bon -->
     <section class="pg" data-pg="bon">
+      <div class="card">
+        <h2>Bon (gezählt)</h2>
+        <div class="g2">
+          <div class="f"><label class="lbl">Bon Total (gezählt, CHF)</label><input class="num" id="bonGez" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Bons</label><input class="num" id="bonGezAnz" inputmode="numeric" autocomplete="off"></div>
+        </div>
+        <div class="wmsg hidden" id="bonGezMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Bon-Kontrolle</h2>
+        <table class="zs"><tbody id="bonCtrlBody"></tbody></table>
+        <div class="diff-box" id="bonDiffBox"><div class="t">Differenz Bon Fr. (gezählt − erwartet)</div><div class="v" id="bonDiffVal"></div></div>
+      </div>
       <div class="card">
         <h2>Bon <span class="sum" id="sumBon"></span></h2>
         <p class="note" style="margin:0 0 8px">Anzahl Bons pro Programm (gleiche Eingabe wie auf der Seite Programme).</p>
@@ -538,6 +561,14 @@ function num(v) {
 const filled = (v) => String(v == null ? '' : v).trim() !== '';
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const s2 = (n) => num(n).toFixed(2);
+const MAX_ANZAHL = 500;   // mehr Waschgänge pro Programm an einem Tag → Warnung
+const progName = (i) => 'Programm ' + (i + 1);
+// Bon-Preis: eigener Bon-Preis des Tages, sonst der Programm-Preis des Tages
+function bonPreisOf(d, i) {
+  const b = d && Array.isArray(d.bonPreise) ? d.bonPreise[i] : null;
+  if (b != null && b !== '') return num(b);
+  return num(d && d.preise ? d.preise[i] : 0);
+}
 function fmt(n) {           // 1234.5 → "1'234.50"
   n = r2(n);
   const neg = n < 0;
@@ -566,7 +597,8 @@ let settings = {
   preise: DEFAULT_PREISE.slice(),
   artikel: DEFAULT_ARTIKEL.map(a => Object.assign({}, a)),
   kartenWerte: DEFAULT_KARTEN_WERTE.slice(),
-  name: 'Ayoub W'
+  name: 'Ayoub W',
+  bonPreise: []
 };
 
 // Anzahl Programme: mindestens 9 (P1–P9), weitere Programme (z. B. P10) kommen aus den Einstellungen
@@ -587,7 +619,9 @@ function emptyDay(date) {
     kasse: { start: '', ende: '' },
     programme: Array.from({ length: progCountSettings() }, emptyProg),
     preise: settings.preise.slice(),
+    bonPreise: (settings.bonPreise || []).slice(),
     ec: { terminal: '', transaktionen: '' },
+    bonGez: { total: '', anzahl: '' },
     auszahlungen: [],
     bargeld: {},
     bemerkungen: '',
@@ -645,6 +679,9 @@ function normalizeDay(d, date) {
   if (!out.kartenNr) out.kartenNr = (out.karten.find(r => r && r.nr) || {}).nr || '';
   out.bemerkungen = out.bemerkungen || '';
   out.ec = Object.assign({ terminal: '', transaktionen: '' }, out.ec);
+  out.bonGez = Object.assign({ total: '', anzahl: '' }, out.bonGez);
+  // alter gespeicherter Tag ohne eigene Bon-Preise: Bon-Preis = Programm-Preis dieses Tages (nicht spätere Einstellungen)
+  if (!Array.isArray(d.bonPreise)) out.bonPreise = [];
   if (!out.bargeld || typeof out.bargeld !== 'object') out.bargeld = {};
   const pr = Array.isArray(out.preise) && out.preise.length >= 9 ? out.preise.slice() : settings.preise.slice();
   while (pr.length < nProg) pr.push(settings.preise[pr.length] != null ? settings.preise[pr.length] : 0);
@@ -677,12 +714,18 @@ function calc(d) {
   // Programme: Anzahl = Ende − Start; Total = Anzahl × Preis; EC/Bon Total = Anzahl × Preis; Bar = Total − EC − Bon
   const rows = d.programme.map((p, i) => {
     const hasS = filled(p.start), hasE = filled(p.ende);
-    const anzahl = (hasS && hasE) ? num(p.ende) - num(p.start) : 0;
+    const raw = (hasS && hasE) ? num(p.ende) - num(p.start) : 0;
+    // Start fehlt (Ende eingetragen) oder Ende < Start: nicht zählen
+    const startFehlt = !hasS && hasE;
+    const endeFehlt = hasS && !hasE;
+    const endeKleiner = hasS && hasE && raw < 0;
+    const anzahl = (startFehlt || endeKleiner) ? 0 : raw;
     const preis = num(preise[i]);
+    const bonPreis = bonPreisOf(d, i);
     const ecAnz = num(p.ecAnz), bonAnz = num(p.bonAnz);
-    const total = r2(anzahl * preis), ecTot = r2(ecAnz * preis), bonTot = r2(bonAnz * preis);
-    return { anzahl, preis, total, ecAnz, ecTot, bonAnz, bonTot, trink: num(p.trink), bar: r2(total - ecTot - bonTot),
-             warn: hasS && hasE && anzahl < 0 };
+    const total = r2(anzahl * preis), ecTot = r2(ecAnz * preis), bonTot = r2(bonAnz * bonPreis);
+    return { anzahl, preis, bonPreis, total, ecAnz, ecTot, bonAnz, bonTot, trink: num(p.trink), bar: r2(total - ecTot - bonTot),
+             warn: endeKleiner, startFehlt, endeFehlt, endeKleiner, gross: anzahl > MAX_ANZAHL };
   });
   const prog = {
     rows, anzahl: sumBy(rows, r => r.anzahl), total: r2(sumBy(rows, r => r.total)),
@@ -692,13 +735,21 @@ function calc(d) {
   };
 
   // Kassen-Umsatzzähler: Waschstrasse-Umsatz = Ende − Start (sonst Summe P1–P9)
-  const kasseHas = filled(d.kasse.start) && filled(d.kasse.ende);
-  const kasseDiff = kasseHas ? r2(num(d.kasse.ende) - num(d.kasse.start)) : 0;
+  const kasseBoth = filled(d.kasse.start) && filled(d.kasse.ende);
+  const kasseStartFehlt = !filled(d.kasse.start) && filled(d.kasse.ende);
+  const kasseEndeFehlt = filled(d.kasse.start) && !filled(d.kasse.ende);
+  const kasseNeg = kasseBoth && num(d.kasse.ende) < num(d.kasse.start);
+  const kasseHas = kasseBoth && !kasseNeg;   // ungültiger Zähler → Summe der Programme
+  const kasseDiff = kasseBoth ? r2(num(d.kasse.ende) - num(d.kasse.start)) : 0;
   const waschstrasse = kasseHas ? kasseDiff : prog.total;
   const kasseCheck = kasseHas && Math.abs(kasseDiff - prog.total) > 0.005;   // nur Hinweis
 
   // Waschzählerstand gesamt
-  const waHas = filled(d.waesche.start) && filled(d.waesche.ende);
+  const waBoth = filled(d.waesche.start) && filled(d.waesche.ende);
+  const waStartFehlt = !filled(d.waesche.start) && filled(d.waesche.ende);
+  const waEndeFehlt = filled(d.waesche.start) && !filled(d.waesche.ende);
+  const waNeg = waBoth && num(d.waesche.ende) < num(d.waesche.start);
+  const waHas = waBoth && !waNeg;
   const waAnzahl = waHas ? num(d.waesche.ende) - num(d.waesche.start) : 0;
 
   // Auszahlungen (Abzug)
@@ -726,6 +777,14 @@ function calc(d) {
   const ecDiff = ecTerminalEntered ? r2(ecTerminal - ecErwartet) : null;   // Differenz EC Fr.
   const ecAbzug = r2(ecTerminal + kSum.ecTot + zSum.ecTot);                // "- EC"
 
+  // Bon-Kontrolle (nur App): gezähltes Bon-Total gegen Bon aus den Programmen (Bon Anzahl × Bon-Preis)
+  const bg = d.bonGez || {};
+  const bonGezEntered = filled(bg.total);
+  const bonErwartet = prog.bonTot;
+  const bonDiff = bonGezEntered ? r2(num(bg.total) - bonErwartet) : null;
+  const bonGezAnzEntered = filled(bg.anzahl);
+  const bonAnzDiff = bonGezAnzEntered ? num(bg.anzahl) - prog.bonAnz : null;
+
   const tagesumsatzBar = r2(tagesumsatz - bon - ecAbzug - abzug);
   const differenz = r2(barGezaehlt - calcBarSoll({ tagesumsatzBar }));
 
@@ -734,6 +793,8 @@ function calc(d) {
   const barVorAbzug = r2(barAnteile.wasch + barAnteile.karten + barAnteile.zusatz + barAnteile.staub);
 
   return { staub, karten, zusatz, kSum, zSum, kartenTot, zusatzTot, prog, kasseHas, kasseDiff, kasseCheck, waschstrasse,
+           kasseStartFehlt, kasseEndeFehlt, kasseNeg, waStartFehlt, waEndeFehlt, waNeg,
+           bonGezEntered, bonErwartet, bonDiff, bonGezAnzEntered, bonAnzDiff, ecErwartet,
            waHas, waAnzahl, abzug, bargeld, noten, muenzen, barGezaehlt, tagesumsatz, bon,
            trinkTotal, ecErwartet, ecTerminalEntered, ecTerminal, ecDiff, ecAbzug,
            tagesumsatzBar, barAnteile, barVorAbzug, differenz,
@@ -761,6 +822,7 @@ function isDayEmpty(d) {
     filled(d.waesche.start) || filled(d.waesche.ende) || filled(d.kasse.start) || filled(d.kasse.ende) || filled(d.bemerkungen) ||
     d.programme.some(p => filled(p.start) || filled(p.ende) || filled(p.ecAnz) || filled(p.trink) || filled(p.bonAnz)) ||
     filled(d.ec.terminal) || filled(d.ec.transaktionen) ||
+    filled(d.bonGez && d.bonGez.total) || filled(d.bonGez && d.bonGez.anzahl) ||
     d.auszahlungen.some(r => filled(r.text) || filled(r.betrag)) || Object.values(d.bargeld).some(filled));
 }
 
@@ -820,6 +882,7 @@ function renderAll() {
   $('hinweis').classList.toggle('hidden', !day.hinweis);
   $('waStart').value = day.waesche.start; $('waEnde').value = day.waesche.ende;
   $('ecTerminal').value = day.ec.terminal; $('ecTrans').value = day.ec.transaktionen;
+  $('bonGez').value = day.bonGez.total; $('bonGezAnz').value = day.bonGez.anzahl;
   $('kaStart').value = day.kasse.start; $('kaEnde').value = day.kasse.ende;
   $('kartenNr').value = day.kartenNr; $('bemerk').value = day.bemerkungen;
   renderProgramme(); renderBon(); renderKarten(); renderStaub(); renderZusatz(); renderAusz(); renderCash();
@@ -833,7 +896,7 @@ function renderProgramme() {
     const box = el('div', { class: 'prog', 'data-prog': i });
     const priceBtn = el('button', { class: 'price', type: 'button', 'data-price': i, title: 'Preis auf der Seite Preise ändern' }, '🔒 ' + fmt(num(day.preise[i])) + ' CHF');
     priceBtn.addEventListener('click', () => showPage(PAGES.findIndex(p => p.id === 'preise')));
-    box.append(el('div', { class: 'top' }, [el('span', {}, 'P' + (i + 1)), priceBtn]));
+    box.append(el('div', { class: 'top' }, [el('span', { class: 'pname' }, progName(i)), priceBtn]));
     box.append(el('div', { class: 'g3' }, [
       fld('Zähler Start', intInput(p.start, v => { p.start = v; day.carryFrom = null; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Start', 'data-start': i })),
       fld('Zähler Ende', intInput(p.ende, v => { p.ende = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Ende', 'data-ende': i, class: 'num ende' })),
@@ -856,7 +919,7 @@ function renderBon() {
   const c = $('bonRows'); c.innerHTML = '';
   day.programme.forEach((p, i) => {
     c.append(el('tr', {}, [
-      el('td', { class: 'name' }, 'P' + (i + 1) + ' · ' + fmt(num(day.preise[i]))),
+      el('td', { class: 'name pname-td' }, [el('div', { class: 'pname' }, progName(i)), el('div', { class: 'pprice', 'data-bonprice': i })]),
       el('td', {}, intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'Bon P' + (i + 1), 'data-pbon': i })),
       el('td', { 'data-bontot': i }, '')
     ]));
@@ -986,6 +1049,8 @@ function showPage(i) {
    ===================================================================== */
 const setT = (sel, t) => { const e = q(sel); if (e) e.textContent = t; };
 const diffCls = (v) => (v === null ? 'na' : (Math.abs(v) < 0.005 ? 'ok' : 'bad'));
+// Roter Textmarker im Feld selbst (füllt sich rot), verschwindet, sobald der Wert stimmt
+const markBad = (sel, on) => qa(sel).forEach(e => e.classList.toggle('fld-bad', !!on));
 
 function kvRows(rows) {
   return rows.map(([l, v, cls]) => '<tr class="' + (cls || '') + '"><td class="l">' + l + '</td><td>' + (typeof v === 'number' ? fmt(v) : v) + '</td></tr>').join('');
@@ -1002,8 +1067,18 @@ function recalc() {
     if (calcEl) calcEl.textContent = (filled(pr.ende) ? pr.ende : '…') + ' − ' + (filled(pr.start) ? pr.start : '…') + ' = ' + p.anzahl + ' × ' + fmt(p.preis) + ' = ';
       calcEl.append(el('b', {}, fmt(p.total) + ' CHF'));
     q('[data-pres="' + i + '"]').innerHTML = '<span>EC <b>' + fmt(p.ecTot) + '</b></span><span>Bon <b>' + fmt(p.bonTot) + '</b></span><span>Bar <b>' + fmt(p.bar) + '</b></span>';
-    q('[data-prog="' + i + '"]').classList.toggle('warn', p.warn);
-    q('[data-warn="' + i + '"]').classList.toggle('hidden', !p.warn);
+    const msgs = [];
+    if (p.startFehlt) msgs.push('Zähler Start fehlt – wird nicht gezählt.');
+    if (p.endeKleiner) msgs.push('Ende kleiner als Start – wird nicht gezählt.');
+    if (p.endeFehlt) msgs.push('Zähler Ende fehlt.');
+    if (p.gross) msgs.push('Anzahl ' + p.anzahl + ' ist mehr als ' + MAX_ANZAHL + ' an einem Tag – bitte Zählerstände prüfen.');
+    const wEl = q('[data-warn="' + i + '"]');
+    wEl.textContent = msgs.join(' ');
+    wEl.classList.toggle('hidden', !msgs.length);
+    const badCount = p.startFehlt || p.endeKleiner || p.gross;
+    markBad('[data-start="' + i + '"]', p.startFehlt || p.endeKleiner || p.gross);
+    markBad('[data-ende="' + i + '"]', p.endeKleiner || p.gross || p.endeFehlt);
+    setT('[data-bonprice="' + i + '"]', 'Bon-Preis ' + fmt(p.bonPreis));
     setT('[data-bontot="' + i + '"]', fmt(p.bonTot));
   });
   setT('#sumProg', fmt(c.prog.total));
@@ -1013,15 +1088,26 @@ function recalc() {
     ['Bon Total Fr. (' + c.prog.bonAnz + ')', c.prog.bonTot]]);
   // Kassen-Umsatzzähler
   setT('#waschUmsatz', fmt(c.waschstrasse)); setT('#sumKasse', fmt(c.waschstrasse));
-  $('kaInfo').textContent = '⚠ Kassen-Umsatzzähler ' + fmt(c.kasseDiff) + ' ≠ Summe Programme ' + fmt(c.prog.total) + ' · Differenz ' + fmt(r2(c.kasseDiff - c.prog.total)) + '. Bitte Zählerstände und Preise prüfen.';
-  $('kaInfo').classList.toggle('hidden', !c.kasseCheck);
+  let kaMsg = '', kaBadS = false, kaBadE = false;
+  if (c.kasseStartFehlt) { kaMsg = '⚠ Zähler Start fehlt → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').'; kaBadS = true; }
+  else if (c.kasseNeg) { kaMsg = '⚠ Ende kleiner als Start → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').'; kaBadS = kaBadE = true; }
+  else if (c.kasseEndeFehlt) { kaMsg = '⚠ Zähler Ende fehlt → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').'; kaBadE = true; }
+  else if (c.kasseCheck) { kaMsg = '⚠ Kassen-Umsatzzähler ' + fmt(c.kasseDiff) + ' ≠ Summe Programme ' + fmt(c.prog.total) + ' · Differenz ' + fmt(r2(c.kasseDiff - c.prog.total)) + '. Bitte Zählerstände und Preise prüfen.'; kaBadS = kaBadE = true; }
+  $('kaInfo').textContent = kaMsg;
+  $('kaInfo').classList.toggle('hidden', !kaMsg);
+  markBad('#kaStart', kaBadS); markBad('#kaEnde', kaBadE);
   const src = $('kaSrc');
-  src.textContent = c.kasseCheck ? '' : (c.kasseHas ? '✓ Stimmt mit der Summe der Programme überein.' : 'Kassen-Umsatzzähler leer → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').');
-  src.classList.toggle('hidden', c.kasseCheck);
+  src.textContent = kaMsg ? '' : (c.kasseHas ? '✓ Stimmt mit der Summe der Programme überein.' : 'Kassen-Umsatzzähler leer → Umsatz Waschstrasse = Summe der Programme (' + fmt(c.prog.total) + ').');
+  src.classList.toggle('hidden', !!kaMsg);
   // Waschzähler
   setT('#waTotal', String(c.waAnzahl)); setT('#sumWaesche', c.waHas ? c.waAnzahl + ' Autos' : '');
-  const waWarn = c.waHas && c.waAnzahl < 0;
-  $('waWarn').textContent = 'Ende ist kleiner als Start!'; $('waWarn').classList.toggle('hidden', !waWarn);
+  let waMsg = '', waBadS = false, waBadE = false;
+  if (c.waStartFehlt) { waMsg = 'Zähler Start fehlt.'; waBadS = true; }
+  else if (c.waNeg) { waMsg = 'Ende kleiner als Start!'; waBadS = waBadE = true; }
+  else if (c.waEndeFehlt) { waMsg = 'Zähler Ende fehlt.'; waBadE = true; }
+  else if (c.waHas && c.waAnzahl > MAX_ANZAHL) { waMsg = 'Total Autos ' + c.waAnzahl + ' ist mehr als ' + MAX_ANZAHL + ' an einem Tag – bitte prüfen.'; waBadS = waBadE = true; }
+  $('waWarn').textContent = waMsg; $('waWarn').classList.toggle('hidden', !waMsg);
+  markBad('#waStart', waBadS); markBad('#waEnde', waBadE);
   // Bon
   setT('#sumBon', fmt(c.bon)); setT('#bonAnzTot', String(c.prog.bonAnz)); setT('#bonTotTot', fmt(c.bon));
   // Karten / Zusatz
@@ -1051,6 +1137,29 @@ function recalc() {
     ['EC Waschkarten (separat)', c.kSum.ecTot, 'sub'], ['EC Zusatzartikel (separat)', c.zSum.ecTot, 'sub'], ['EC-Abzug total (Terminal + separat)', c.ecAbzug]]);
   const ecTxt = c.ecDiff === null ? '–' : fmt(c.ecDiff);
   ['ecDiffBox', 'ecDiffBox2'].forEach(id => $(id).className = 'diff-box ' + diffCls(c.ecDiff));
+  // EC-Feld oben rot: leer, obwohl EC erwartet wird, oder Differenz EC ≠ 0
+  const ecBad = (!c.ecTerminalEntered && c.ecErwartet > 0.005) || (c.ecDiff !== null && Math.abs(c.ecDiff) > 0.005);
+  markBad('#ecTerminal', ecBad);
+  if (ecBad) $('ecDiffBox').classList.add('bad');
+
+  // Bon-Kontrolle
+  $('bonCtrlBody').innerHTML = kvRows([
+    ['Bon aus Programmen (Bon Anzahl × Bon-Preis)', c.bonErwartet, 'total'], ['Anzahl Bon aus Programmen', String(c.prog.bonAnz)],
+    ['Bon Total (gezählt)', c.bonGezEntered ? num(day.bonGez.total) : '–'],
+    ['Anzahl Bons (gezählt)', c.bonGezAnzEntered ? String(num(day.bonGez.anzahl)) : '–']]);
+  const bonTxt = c.bonDiff === null ? '–' : fmt(c.bonDiff);
+  const bonBad = (!c.bonGezEntered && c.bonErwartet > 0.005) || (c.bonDiff !== null && Math.abs(c.bonDiff) > 0.005);
+  $('bonDiffBox').className = 'diff-box ' + (bonBad ? 'bad' : diffCls(c.bonDiff));
+  $('bonDiffVal').textContent = bonTxt;
+  markBad('#bonGez', bonBad);
+  const anzBad = c.bonAnzDiff !== null && c.bonAnzDiff !== 0;
+  markBad('#bonGezAnz', anzBad);
+  const bm = $('bonGezMsg');
+  const bmsgs = [];
+  if (!c.bonGezEntered && c.bonErwartet > 0.005) bmsgs.push('Bon Total (gezählt) fehlt – erwartet ' + fmt(c.bonErwartet) + '.');
+  else if (c.bonDiff !== null && Math.abs(c.bonDiff) > 0.005) bmsgs.push('Bon Total gezählt ' + fmt(num(day.bonGez.total)) + ' ≠ Bon aus Programmen ' + fmt(c.bonErwartet) + '.');
+  if (anzBad) bmsgs.push('Anzahl Bons gezählt ' + num(day.bonGez.anzahl) + ' ≠ Anzahl Bon aus Programmen ' + c.prog.bonAnz + '.');
+  bm.textContent = bmsgs.join(' '); bm.classList.toggle('hidden', !bmsgs.length);
   $('ecDiffVal').textContent = ecTxt; $('ecDiffVal2').textContent = ecTxt;
 
   // Zusammenfassung
@@ -1219,7 +1328,19 @@ function setPrice(i, v) {
   // andere Preis-Eingaben (Mehr / Seite Preise) angleichen, ohne das gerade bearbeitete Feld
   qa('[data-priceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(val); });
   qa('[data-price="' + i + '"]').forEach(x => { x.textContent = '🔒 ' + fmt(val) + ' CHF'; });
+  // Bon-Preis folgt dem Programm-Preis, solange kein eigener Bon-Preis eingetragen ist
+  qa('[data-bonpriceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(bonPreisOf(day, i)); });
   renderBon(); recalc(); persist();
+}
+// Bon-Preis: leer = folgt dem Programm-Preis
+function setBonPrice(i, v) {
+  if (!pricesUnlocked) return;
+  const val = filled(v) ? r2(num(v)) : null;
+  if (!Array.isArray(settings.bonPreise)) settings.bonPreise = [];
+  settings.bonPreise[i] = val; saveSettings();
+  if (day) { if (!Array.isArray(day.bonPreise)) day.bonPreise = []; day.bonPreise[i] = val; }
+  qa('[data-bonpriceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(bonPreisOf(day, i)); });
+  recalc(); persist();
 }
 function unlockPrices() {
   if (!confirm('Preise wirklich ändern?')) return;
@@ -1235,7 +1356,7 @@ function renderPriceLock() {
   ['priceUnlock', 'priceUnlock2'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', pricesUnlocked); });
   ['priceSave', 'priceSave2'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !pricesUnlocked); });
   qa('.price-add').forEach(x => x.classList.toggle('hidden', !pricesUnlocked));
-  qa('[data-priceinp]').forEach(x => { if (pricesUnlocked) x.removeAttribute('readonly'); else x.setAttribute('readonly', ''); });
+  qa('[data-priceinp], [data-bonpriceinp]').forEach(x => { if (pricesUnlocked) x.removeAttribute('readonly'); else x.setAttribute('readonly', ''); });
   qa('.price-row .lk').forEach(x => { x.textContent = lk; });
   const st = $('priceLockState');
   if (st) st.textContent = pricesUnlocked ? '🔓 Entsperrt – Preise können geändert werden. Danach „Speichern“ tippen.' : '🔒 Preise sind gesperrt. Zum Ändern „Preise ändern“ tippen.';
@@ -1251,12 +1372,17 @@ function renderPricePage() {
     const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1) + ' (Seite Preise)', 'data-priceinp': i });
     if (!pricesUnlocked) inp.setAttribute('readonly', '');
     inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
-    const row = el('div', { class: 'price-row' }, [
-      el('span', { class: 'pn' }, 'P' + (i + 1)), inp, el('span', { class: 'chf' }, 'CHF'),
+    const binp = numInput(s2(bonPreisOf(day, i)), v => setBonPrice(i, v), { 'aria-label': 'Bon-Preis ' + progName(i), 'data-bonpriceinp': i });
+    if (!pricesUnlocked) binp.setAttribute('readonly', '');
+    binp.addEventListener('blur', () => { binp.value = s2(bonPreisOf(day, i)); renderPricePage(); });
+    const row = el('div', { class: 'price-row price-row2' }, [
+      el('div', { class: 'pname' }, progName(i)),
+      el('div', { class: 'pl' }, 'Preis'), inp, el('span', { class: 'chf' }, 'CHF'),
+      el('span', { class: 'lk' }, pricesUnlocked ? '🔓' : '🔒'),
+      el('div', { class: 'pl' }, 'Bon-Preis'), binp, el('span', { class: 'chf' }, 'CHF'),
       el('span', { class: 'lk' }, pricesUnlocked ? '🔓' : '🔒')
     ]);
     if (pricesUnlocked && i >= 9 && i === settings.preise.length - 1 && i === priceCount() - 1) {
-      row.style.gridTemplateColumns = '64px 1fr 46px 40px 44px';
       row.append(delBtn(() => removeProgram(i)));
     }
     c.append(row);
@@ -1268,7 +1394,7 @@ function renderSettingsPrices() {
     const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1), 'data-priceinp': i });
     if (!pricesUnlocked) inp.setAttribute('readonly', '');
     inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
-    const cells = [el('td', { class: 'name' }, 'P' + (i + 1)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF ' + (pricesUnlocked ? '🔓' : '🔒'))];
+    const cells = [el('td', { class: 'name pname' }, progName(i)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF ' + (pricesUnlocked ? '🔓' : '🔒'))];
     if (pricesUnlocked && i >= 9 && i === settings.preise.length - 1) cells.push(el('td', {}, delBtn(() => removeProgram(i))));
     pr.append(el('tr', {}, cells));
   }
@@ -1316,6 +1442,7 @@ function mergeSettings(s) {
   if (Array.isArray(s.artikel)) settings.artikel = s.artikel.map(a => ({ name: String(a.name || ''), nr: String(a.nr || ''), wert: s2(a.wert) }));
   if (Array.isArray(s.kartenWerte)) settings.kartenWerte = s.kartenWerte.map(String);
   if (typeof s.name === 'string') settings.name = s.name;
+  if (Array.isArray(s.bonPreise)) settings.bonPreise = s.bonPreise.map(x => (x == null || x === '') ? null : num(x));
 }
 async function importJsonFile(file) {
   try {
@@ -1595,6 +1722,8 @@ $('savedDays').addEventListener('change', e => { if (e.target.value) openDay(e.t
 $('waStart').addEventListener('input', e => { day.waesche.start = e.target.value; day.carryFrom = null; onChange(); });
 $('waEnde').addEventListener('input', e => { day.waesche.ende = e.target.value; onChange(); });
 $('ecTerminal').addEventListener('input', e => { day.ec.terminal = e.target.value; onChange(); });
+$('bonGez').addEventListener('input', e => { day.bonGez.total = e.target.value; onChange(); });
+$('bonGezAnz').addEventListener('input', e => { day.bonGez.anzahl = e.target.value; onChange(); });
 $('ecTrans').addEventListener('input', e => { day.ec.transaktionen = e.target.value; onChange(); });
 $('kaStart').addEventListener('input', e => { day.kasse.start = e.target.value; day.carryFrom = null; onChange(); });
 $('kaEnde').addEventListener('input', e => { day.kasse.ende = e.target.value; onChange(); });
@@ -1992,7 +2121,7 @@ async function ocrRenderReview() {
     return inp;
   };
   r.rows.forEach(row => {
-    tb.append(el('tr', {}, [el('td', { class: 'name' }, 'P' + row.num), el('td', {}, mkInp(row, 'preis', 'decimal')),
+    tb.append(el('tr', {}, [el('td', { class: 'name' }, 'Programm ' + row.num), el('td', {}, mkInp(row, 'preis', 'decimal')),
       el('td', {}, mkInp(row, 'waesche', 'numeric')), el('td', {}, mkInp(row, 'umsatz', 'decimal'))]));
   });
   const sInp = el('input', { type: 'text', inputmode: 'decimal', class: 'num', id: 'ocrSumme', 'aria-label': 'SUMME Umsatz' });
