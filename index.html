@@ -307,7 +307,7 @@
         <h2>EC / Kreditkarte (Terminal)</h2>
         <div class="g2">
           <div class="f"><label class="lbl">EC Tagesumsatz Terminal (CHF)</label><input class="num" id="ecTerminal" data-kind="money" inputmode="decimal" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Anzahl Transaktionen</label><input class="num" id="ecTrans" data-kind="int" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Transaktionen</label><input class="num" id="ecTrans" data-kind="count" inputmode="numeric" autocomplete="off"></div>
         </div>
         <p class="note">Der Terminal-Total enthält das Trinkgeld, das mit Karte bezahlt wurde (Waschkarten und Zusatzartikel mit EC werden separat abgezogen). Ohne Eingabe wird der erwartete Wert verwendet.</p>
       </div>
@@ -329,7 +329,7 @@
         <h2>Bon (gezählt)</h2>
         <div class="g2">
           <div class="f"><label class="lbl">Bon Total (gezählt, CHF)</label><input class="num" id="bonGez" data-kind="money" inputmode="decimal" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Anzahl Bons</label><input class="num" id="bonGezAnz" data-kind="int" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Bons</label><input class="num" id="bonGezAnz" data-kind="count" inputmode="numeric" autocomplete="off"></div>
         </div>
         <div class="wmsg hidden" id="bonGezMsg"></div>
       </div>
@@ -542,7 +542,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v8';           // = Name des Service-Worker-Caches (wsabr-v8)
+const APP_VERSION = 'v9';           // = Name des Service-Worker-Caches (wsabr-v9)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -589,12 +589,14 @@ function parseNum(v) {
 const parseInputNum = parseNum;
 // Leer/ungültig → 0
 function num(v) { const n = parseNum(v); return n == null ? 0 : n; }
-// 'ok' | 'bad' für ein Eingabefeld. kind: 'money' (≥ 0) | 'int' (ganze Zahl ≥ 0). Leer ist ok.
+const MAX_COUNT = 100000;   // eine Anzahl (nicht Zählerstand) über 100'000 ist ungültig
+// 'ok' | 'bad' für ein Eingabefeld. kind: 'money' (≥ 0) | 'int' (ganze Zahl ≥ 0, z. B. Zählerstand) | 'count' (Anzahl, ganze Zahl 0 … 100'000). Leer ist ok.
 function fieldBad(v, kind) {
   if (v == null || String(v).trim() === '') return false;
   const n = parseNum(v);
   if (n == null || n < 0) return true;
-  if (kind === 'int' && !Number.isInteger(n)) return true;
+  if ((kind === 'int' || kind === 'count') && !Number.isInteger(n)) return true;
+  if (kind === 'count' && n > MAX_COUNT) return true;
   return false;
 }
 const filled = (v) => String(v == null ? '' : v).trim() !== '';
@@ -741,15 +743,21 @@ function sanitizeDay(d) {
   const S = (v, k) => fieldBad(v, k) ? '' : v;
   const o = Object.assign({}, d);
   o.staub = d.staub.map(r => Object.assign({}, r, { umsatz: S(r.umsatz, 'money') }));
-  const rowS = (r) => Object.assign({}, r, { wert: S(r.wert, 'money'), barAnz: S(r.barAnz, 'int'), ecAnz: S(r.ecAnz, 'int'), trink: S(r.trink, 'money') });
+  const rowS = (r) => Object.assign({}, r, { wert: S(r.wert, 'money'), barAnz: S(r.barAnz, 'count'), ecAnz: S(r.ecAnz, 'count'), trink: S(r.trink, 'money') });
   o.karten = d.karten.map(rowS); o.zusatz = d.zusatz.map(rowS);
-  o.programme = d.programme.map(p => Object.assign({}, p, { start: S(p.start, 'int'), ende: S(p.ende, 'int'), ecAnz: S(p.ecAnz, 'int'), trink: S(p.trink, 'money'), bonAnz: S(p.bonAnz, 'int') }));
+  o.programme = d.programme.map(p => Object.assign({}, p, { start: S(p.start, 'int'), ende: S(p.ende, 'int') }));
+  o.programme = o.programme.map(p => {
+    if (filled(p.start) && filled(p.ende) && num(p.ende) - num(p.start) > MAX_COUNT) return Object.assign({}, p, { start: '', ende: '' });
+    return p;
+  });
+  o.programme = o.programme.map(p => Object.assign(p, { ecAnz: S(p.ecAnz, 'count'), trink: S(p.trink, 'money'), bonAnz: S(p.bonAnz, 'count') }));
   o.waesche = { start: S(d.waesche.start, 'int'), ende: S(d.waesche.ende, 'int') };
+  if (filled(o.waesche.start) && filled(o.waesche.ende) && num(o.waesche.ende) - num(o.waesche.start) > MAX_COUNT) o.waesche = { start: '', ende: '' };
   o.kasse = { start: S(d.kasse.start, 'money'), ende: S(d.kasse.ende, 'money') };
-  o.ec = Object.assign({}, d.ec, { terminal: S(d.ec.terminal, 'money'), transaktionen: S(d.ec.transaktionen, 'int') });
-  o.bonGez = Object.assign({}, d.bonGez, { total: S(d.bonGez && d.bonGez.total, 'money'), anzahl: S(d.bonGez && d.bonGez.anzahl, 'int') });
+  o.ec = Object.assign({}, d.ec, { terminal: S(d.ec.terminal, 'money'), transaktionen: S(d.ec.transaktionen, 'count') });
+  o.bonGez = Object.assign({}, d.bonGez, { total: S(d.bonGez && d.bonGez.total, 'money'), anzahl: S(d.bonGez && d.bonGez.anzahl, 'count') });
   o.auszahlungen = d.auszahlungen.map(r => Object.assign({}, r, { betrag: S(r.betrag, 'money') }));
-  o.bargeld = {}; Object.keys(d.bargeld || {}).forEach(k => { o.bargeld[k] = S(d.bargeld[k], 'int'); });
+  o.bargeld = {}; Object.keys(d.bargeld || {}).forEach(k => { o.bargeld[k] = S(d.bargeld[k], 'count'); });
   return o;
 }
 function calc(d) { return calcRaw(sanitizeDay(d)); }
@@ -914,9 +922,35 @@ function merge3(base, ours, theirs, st, path) {
   if (Array.isArray(ours) && Array.isArray(theirs) && Array.isArray(base) && ours.length === theirs.length && ours.length === base.length) {
     return ours.map((x, i) => merge3(base[i], x, theirs[i], st, path + '.' + i));
   }
-  st.conflicts++; st.paths.push(path);     // beide haben dasselbe Feld unterschiedlich geändert → der schon gespeicherte (andere) Wert gewinnt
+  st.conflicts++; st.paths.push({ path, ours, theirs });     // beide haben dasselbe Feld unterschiedlich geändert → der schon gespeicherte (andere) Wert gewinnt
   return theirs;
 }
+// Feldname für die Konfliktmeldung, z. B. "Zähler Ende (Programm 1): du 112, gespeichert 111"
+function fieldLabel(path) {
+  const t = String(path).replace(/^\./, '').split('.');
+  const n = (i) => String(Number(i) + 1);
+  const names = { start: 'Start', ende: 'Ende', ecAnz: 'EC Anzahl', trink: 'Trinkgeld', bonAnz: 'Bon Anzahl', wert: 'Wert', barAnz: 'Bar Anzahl', name: 'Artikel', nr: 'Artikel-Nr.', text: 'Beschreibung', betrag: 'Betrag', umsatz: 'Umsatz', zaehler: 'Zählerstand' };
+  const top = { kartenNr: 'Waschkarten Nr.', bemerkungen: 'Bemerkungen', hinweis: 'Hinweis', carryFrom: 'Start übernommen von', preise: 'Preis', bonPreise: 'Bon-Preis' };
+  if (t[0] === 'programme') return (names[t[2]] === 'Start' || names[t[2]] === 'Ende' ? 'Zähler ' : '') + (names[t[2]] || t[2]) + ' (Programm ' + n(t[1]) + ')';
+  if (t[0] === 'staub') return (names[t[2]] || t[2]) + ' (Staubsauger ' + n(t[1]) + ')';
+  if (t[0] === 'karten') return (names[t[2]] || t[2]) + ' (Waschkarte ' + n(t[1]) + ')';
+  if (t[0] === 'zusatz') return (names[t[2]] || t[2]) + ' (Zusatzartikel ' + n(t[1]) + ')';
+  if (t[0] === 'auszahlungen') return (names[t[2]] || t[2]) + ' (Auszahlung ' + n(t[1]) + ')';
+  if (t[0] === 'bargeld') return 'Bargeld Anzahl ' + t.slice(1).join('.');
+  if (t[0] === 'waesche') return 'Waschzählerstand ' + (names[t[1]] || t[1]);
+  if (t[0] === 'kasse') return 'Kassen-Umsatzzähler ' + (names[t[1]] || t[1]);
+  if (t[0] === 'ec') return t[1] === 'terminal' ? 'EC Tagesumsatz Terminal' : 'Anzahl Transaktionen';
+  if (t[0] === 'bonGez') return t[1] === 'total' ? 'Bon Total (gezählt)' : 'Anzahl Bons (gezählt)';
+  if (t[0] === 'preise') return 'Preis (Programm ' + n(t[1]) + ')';
+  if (t[0] === 'bonPreise') return 'Bon-Preis (Programm ' + n(t[1]) + ')';
+  return top[t[0]] || t.join(' ');
+}
+const valTxt = (v) => {
+  if (v == null || (typeof v !== 'object' && String(v).trim() === '')) return 'leer';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+function conflictLine(c) { return fieldLabel(c.path) + ': du ' + valTxt(c.ours) + ', gespeichert ' + valTxt(c.theirs); }
 let adopting = false;
 function adoptOther(theirsStored, rev) {
   if (adopting) return;
@@ -931,7 +965,7 @@ function adoptOther(theirsStored, rev) {
     knownRev = rev; baseDay = jclone(theirs);
     renderAllKeepFocus();
     const deleted = !theirsStored;
-    if (st.conflicts) showNotice('⚠ Dieser Tag wurde gleichzeitig in einem anderen Fenster geändert. ' + st.conflicts + (st.conflicts === 1 ? ' Feld war' : ' Felder waren') + ' an beiden Stellen unterschiedlich – dort gilt der Wert aus dem anderen Fenster. Bitte prüfen.', 'info', 20000);
+    if (st.conflicts) showNotice('⚠ Dieser Tag wurde gleichzeitig in einem anderen Fenster geändert. ' + st.conflicts + (st.conflicts === 1 ? ' Feld war' : ' Felder waren') + ' an beiden Stellen unterschiedlich – dort gilt der gespeicherte Wert aus dem anderen Fenster. ' + st.paths.slice(0, 4).map(conflictLine).join('; ') + (st.paths.length > 4 ? '; …' : '') + '. Bitte prüfen.', 'info', 30000);
     else if (pend) showNotice('ℹ Dieser Tag wurde in einem anderen Fenster geändert. Die Änderungen wurden übernommen und mit deinen Eingaben zusammengeführt.', 'info', 12000);
     else showNotice(deleted ? 'ℹ Dieser Tag wurde in einem anderen Fenster gelöscht.' : 'ℹ Dieser Tag wurde in einem anderen Fenster geändert – die neuen Werte sind jetzt hier sichtbar.', 'info', 12000);
     return pend;
@@ -1130,9 +1164,9 @@ function renderProgramme() {
       el('div', { class: 'big' }, [el('div', { class: 'a', 'data-anzahl': i }), el('div', { class: 'u', 'data-umsatz': i })])
     ]));
     box.append(el('div', { class: 'g3' }, [
-      fld('EC / Kreditk. Anz.', intInput(p.ecAnz, v => { p.ecAnz = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' EC Anzahl', 'data-pec': i })),
+      fld('EC / Kreditk. Anz.', intInput(p.ecAnz, v => { p.ecAnz = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' EC Anzahl', 'data-pec': i, 'data-kind': 'count' })),
       fld('Trinkgeld CHF', numInput(p.trink, v => { p.trink = v; onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Trinkgeld', 'data-ptr': i })),
-      fld('Bon Anzahl', intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Bon Anzahl', 'data-pbon': i }))
+      fld('Bon Anzahl', intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'P' + (i + 1) + ' Bon Anzahl', 'data-pbon': i, 'data-kind': 'count' }))
     ]));
     box.append(el('div', { class: 'calc', 'data-calc': i }));
     box.append(el('div', { class: 'res', 'data-pres': i }));
@@ -1147,7 +1181,7 @@ function renderBon() {
   day.programme.forEach((p, i) => {
     c.append(el('tr', {}, [
       el('td', { class: 'name pname-td' }, [el('div', { class: 'pname' }, progName(i)), el('div', { class: 'pprice', 'data-bonprice': i })]),
-      el('td', {}, intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'Bon P' + (i + 1), 'data-pbon': i })),
+      el('td', {}, intInput(p.bonAnz, (v, inp) => { p.bonAnz = v; syncBon(i, inp); onChange(); }, { 'aria-label': 'Bon P' + (i + 1), 'data-pbon': i, 'data-kind': 'count' })),
       el('td', { 'data-bontot': i }, '')
     ]));
   });
@@ -1165,8 +1199,8 @@ function itemCard(list, i, kind) {
   const box = el('div', { class: 'item', 'data-item': kind + i }, [head]);
   if (kind === 'karte') {
     box.append(el('div', { class: 'g3' }, [
-      fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl' })),
-      fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl' })), el('div')]));
+      fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl', 'data-kind': 'count' })),
+      fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl', 'data-kind': 'count' })), el('div')]));
     box.append(el('div', { class: 'res', 'data-res': kind + i }));
     return box;
   }
@@ -1174,8 +1208,8 @@ function itemCard(list, i, kind) {
   const trF = fld('Trinkgeld CHF', numInput(r.trink, v => { r.trink = v; onChange(); }, { 'aria-label': 'Trinkgeld' }));
   box.append(el('div', { class: 'g3' }, [fld('Artikel-Nr.', textInput(r.nr, v => { r.nr = v; persist(); }, { 'aria-label': 'Artikel-Nr.' })), wertF, trF]));
   box.append(el('div', { class: 'g3' }, [
-    fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl' })),
-    fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl' })),
+    fld('Bar Anzahl', intInput(r.barAnz, v => { r.barAnz = v; onChange(); }, { 'aria-label': 'Bar Anzahl', 'data-kind': 'count' })),
+    fld('EC / Kreditk. Anz.', intInput(r.ecAnz, v => { r.ecAnz = v; onChange(); }, { 'aria-label': 'EC Anzahl', 'data-kind': 'count' })),
     el('div')
   ]));
   box.append(el('div', { class: 'res', 'data-res': kind + i }));
@@ -1212,7 +1246,7 @@ function renderCash() {
       const k = denomKey(dn);
       c.append(el('tr', {}, [
         el('td', { class: 'name' }, denomLabel(dn)),
-        el('td', {}, intInput(day.bargeld[k], v => { day.bargeld[k] = v; onChange(); }, { 'aria-label': 'Anzahl ' + denomLabel(dn), 'data-denom': k })),
+        el('td', {}, intInput(day.bargeld[k], v => { day.bargeld[k] = v; onChange(); }, { 'aria-label': 'Anzahl ' + denomLabel(dn), 'data-denom': k, 'data-kind': 'count' })),
         el('td', { 'data-denomsub': k }, '')
       ]));
     });
@@ -1290,10 +1324,18 @@ function markInvalid() {
     e.classList.toggle('fld-inv', bad);
     if (bad) n++;
   });
+  if (day && day.programme) day.programme.forEach((p, i) => {
+    if (filled(p.start) && filled(p.ende) && !fieldBad(p.start, 'int') && !fieldBad(p.ende, 'int') && num(p.ende) - num(p.start) > MAX_COUNT) {
+      qa('[data-start="' + i + '"], [data-ende="' + i + '"]').forEach(e => e.classList.add('fld-inv')); n++;
+    }
+  });
+  if (day && day.waesche && filled(day.waesche.start) && filled(day.waesche.ende) && !fieldBad(day.waesche.start, 'int') && !fieldBad(day.waesche.ende, 'int') && num(day.waesche.ende) - num(day.waesche.start) > MAX_COUNT) {
+    qa('#waStart, #waEnde').forEach(e => e.classList.add('fld-inv')); n++;
+  }
   const b = $('invBanner');
   if (b) {
-    b.textContent = n === 1 ? '⚠ 1 ungültige Eingabe (rot) – wird nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz).'
-      : '⚠ ' + n + ' ungültige Eingaben (rot) – werden nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz).';
+    b.textContent = n === 1 ? '⚠ 1 ungültige Eingabe (rot) – wird nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz, höchstens 100\'000).'
+      : '⚠ ' + n + ' ungültige Eingaben (rot) – werden nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz, höchstens 100\'000).';
     b.classList.toggle('hidden', !n || $('tab-tag').classList.contains('hidden') && $('tab-mehr').classList.contains('hidden') && false);
   }
   return n;
@@ -1735,6 +1777,11 @@ function saveMeta(m) { try { localStorage.setItem(LS_META, JSON.stringify(m)); }
 // Sicherung: wenn möglich über das Teilen-Menü des Geräts (Dateien / Meine Dateien / Google Drive …), sonst als Download
 async function exportJson() {
   const data = await collectExport();
+  if (!Object.keys(data.days).length) {
+    toast('Keine Daten zum Sichern.');
+    await askDialog('Keine Daten zum Sichern', 'Es sind noch keine Tage gespeichert – es gibt nichts zu sichern.', [{ id: 'ok', label: 'OK', pri: true }]);
+    return;
+  }
   const name = 'Tagesabrechnung_Sicherung_' + todayStr() + '.json';
   const text = JSON.stringify(data, null, 2);
   let how = 'download';
@@ -1801,11 +1848,13 @@ async function importJsonFile(file) {
   let cs = { out: {}, problems: [] };
   if (data.settings !== undefined) cs = cleanSettings(data.settings);
   const hasSettings = Object.keys(cs.out).length > 0;
+  const settingsRejected = data.settings !== undefined && !hasSettings;
   if (!good.length && !hasSettings) {
-    await askDialog('Import nicht möglich', 'In der Datei wurde nichts Brauchbares gefunden.' + (bad.length ? '\n\nAbgelehnt: ' + bad.slice(0, 8).join(', ') : '') + '\n\nEs wurde nichts verändert.', [{ id: 'ok', label: 'OK', pri: true }], true); return;
+    await askDialog('Import nicht möglich', 'In der Datei wurde nichts Brauchbares gefunden.' + (bad.length ? '\n\nAbgelehnt: ' + bad.slice(0, 8).join(', ') : '') + (settingsRejected ? '\n\nDie Einstellungen (Preise usw.) in der Datei sind ungültig.' : '') + '\n\nEs wurde nichts verändert.', [{ id: 'ok', label: 'OK', pri: true }], true); return;
   }
   let txt = good.length + ' Tage importieren? Tage mit gleichem Datum werden überschrieben.\n\nVorher wird automatisch eine Sicherung deiner jetzigen Daten heruntergeladen.';
   if (bad.length) txt += '\n\n' + bad.length + ' Einträge werden NICHT importiert: ' + bad.slice(0, 6).join(', ') + (bad.length > 6 ? ' …' : '') + '.';
+  if (settingsRejected) txt += '\n\nHinweis: Die Einstellungen (Preise usw.) in der Datei sind ungültig und werden NICHT übernommen. Deine jetzigen Preise bleiben unverändert.';
   const go = await askDialog('Daten importieren', txt, [{ id: 'go', label: 'Importieren', pri: true }, { id: 'cancel', label: 'Abbrechen' }]);
   if (go !== 'go') return;
   // Preise / Einstellungen: nur nach ausdrücklicher Bestätigung ersetzen
@@ -1847,7 +1896,7 @@ async function importJsonFile(file) {
   }
   savedList = await Storage.listDays();
   await openDay(currentDate); renderSettings(); renderMonth();
-  toast(good.length + ' Tage importiert' + (takeSettings ? ', Einstellungen ersetzt' : '') + (bad.length ? ' (' + bad.length + ' abgelehnt)' : '') + '.');
+  toast(good.length + ' Tage importiert' + (takeSettings ? ', Einstellungen ersetzt' : '') + (bad.length ? ' (' + bad.length + ' abgelehnt)' : '') + (settingsRejected ? '. Einstellungen ungültig – nicht übernommen' : '') + '.');
 }
 
 const csvCell = (v) => {
@@ -2189,7 +2238,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 function showTab(name) {
-  if (pricesUnlocked && name !== 'mehr' && !$('tab-mehr').classList.contains('hidden')) { pricesUnlocked = false; priceScope = 'all'; renderPriceLock(); }
+  if (pricesUnlocked && $('tab-' + name).classList.contains('hidden')) { pricesUnlocked = false; priceScope = 'all'; renderPriceLock(); }
   ['tag', 'monat', 'mehr'].forEach(t => {
     $('tab-' + t).classList.toggle('hidden', t !== name);
     q('nav.tabs button[data-tab="' + t + '"]').classList.toggle('on', t === name);

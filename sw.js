@@ -1,6 +1,6 @@
 // Offline-Cache der App-Dateien (Daten liegen im localStorage).
 // Netzwerk zuerst (neue Version wird sofort geladen), sonst Cache (offline).
-const CACHE = 'wsabr-v8';
+const CACHE = 'wsabr-v9';
 // Die grossen OCR-Dateien (ca. 15 MB) liegen in einem eigenen, versionsunabhängigen Cache:
 // Ein App-Update (neuer CACHE-Name) löscht sie nicht und lädt sie nicht neu.
 const OCR_CACHE = 'wsabr-ocr-v1';
