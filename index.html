@@ -203,7 +203,8 @@
   .notice-bar{position:fixed;left:0;right:0;top:calc(44px + env(safe-area-inset-top));z-index:40;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.2)}
   .notice-bar.info{background:#fff6e5;color:#7a4a00;border-bottom:2px solid #e0a030}
   .notice-bar.err{background:#b71c1c;color:#fff}
-  .notice-bar .nt{flex:1}
+  .notice-bar .nt{flex:1;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+  .notice-bar button{flex:0 0 auto}
   .notice-bar button{border:0;border-radius:8px;padding:8px 12px;min-height:44px;font-weight:700;font-size:15px;background:#fff;color:#1c2b33}
   .save-state.err{background:#b71c1c;color:#fff;border-radius:6px;padding:2px 6px;opacity:1;font-weight:700}
   .dlg{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -542,7 +543,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v9';           // = Name des Service-Worker-Caches (wsabr-v9)
+const APP_VERSION = 'v10';          // = Name des Service-Worker-Caches (wsabr-v10)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -947,8 +948,10 @@ function fieldLabel(path) {
 }
 const valTxt = (v) => {
   if (v == null || (typeof v !== 'object' && String(v).trim() === '')) return 'leer';
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
+  let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  s = s.replace(/\s+/g, ' ').trim();
+  if (s.length > 24) s = Array.from(s).slice(0, 24).join('') + '…';
+  return s;
 };
 function conflictLine(c) { return fieldLabel(c.path) + ': du ' + valTxt(c.ours) + ', gespeichert ' + valTxt(c.theirs); }
 let adopting = false;
@@ -1318,11 +1321,12 @@ function kvRows(rows) {
 }
 
 function markInvalid() {
-  let n = 0;
+  let n = 0; const seen = new Set();
   qa('input[data-kind]').forEach(e => {
     const bad = fieldBad(e.value, e.dataset.kind);
     e.classList.toggle('fld-inv', bad);
-    if (bad) n++;
+    // dasselbe Feld kann zweimal vorkommen (Bon Anzahl auf Seite Programme und Seite Bon) → nur einmal zählen
+    if (bad && !seen.has(e)) { n++; seen.add(e); const pb = e.dataset.pbon; if (pb != null) qa('[data-pbon="' + pb + '"]').forEach(x => seen.add(x)); }
   });
   if (day && day.programme) day.programme.forEach((p, i) => {
     if (filled(p.start) && filled(p.ende) && !fieldBad(p.start, 'int') && !fieldBad(p.ende, 'int') && num(p.ende) - num(p.start) > MAX_COUNT) {
