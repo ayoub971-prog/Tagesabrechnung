@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="de-CH">
 <head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b5f7a">
@@ -166,7 +167,7 @@
   .offer.susp{border-color:var(--bad);background:#fff5f5}
   button.neuer-tag{width:100%;margin-top:10px;font-size:18px;min-height:52px}
   details.ocr-fold{padding:0 12px}
-  details.ocr-fold > summary{list-style:none;cursor:pointer;font-weight:700;font-size:16px;color:var(--pri);padding:10px 0;display:flex;align-items:center;gap:6px}
+  details.ocr-fold > summary{min-height:44px;list-style:none;cursor:pointer;font-weight:700;font-size:16px;color:var(--pri);padding:10px 0;display:flex;align-items:center;gap:6px}
   details.ocr-fold > summary::-webkit-details-marker{display:none}
   details.ocr-fold > summary .arr{margin-left:auto;transition:transform .15s}
   details.ocr-fold[open] > summary .arr{transform:rotate(90deg)}
@@ -197,6 +198,22 @@
   .price-row .chf{font-weight:600;color:var(--mut)}
   #preisRows input[readonly]{background:#f1f4f6;color:#33424c}
   .carry-hint{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff6e5;color:var(--warn);font-size:15px;font-weight:600}
+  input.fld-inv, .fld-inv{background:#ffc9c9 !important;border-color:#d32f2f !important;border-width:2px !important;color:#8e0000}
+  .inv-banner{position:fixed;left:8px;right:8px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:21;background:#b71c1c;color:#fff;border-radius:10px;padding:8px 12px;font-size:15px;font-weight:700;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+  .notice-bar{position:fixed;left:0;right:0;top:calc(44px + env(safe-area-inset-top));z-index:40;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.2)}
+  .notice-bar.info{background:#fff6e5;color:#7a4a00;border-bottom:2px solid #e0a030}
+  .notice-bar.err{background:#b71c1c;color:#fff}
+  .notice-bar .nt{flex:1}
+  .notice-bar button{border:0;border-radius:8px;padding:8px 12px;min-height:44px;font-weight:700;font-size:15px;background:#fff;color:#1c2b33}
+  .save-state.err{background:#b71c1c;color:#fff;border-radius:6px;padding:2px 6px;opacity:1;font-weight:700}
+  .dlg{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+  .dlg-box{background:#fff;border-radius:14px;max-width:440px;width:100%;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
+  .dlg-box h3{margin:0 0 8px;font-size:20px}
+  .dlg-box p{margin:0 0 12px;white-space:pre-wrap;font-size:16px}
+  .dlg-btns{display:flex;flex-direction:column;gap:8px}
+  .dlg-btns .btn{width:100%;min-height:48px}
+  .dlg-box.err h3{color:#b71c1c}
+  .prog .top .price{min-height:44px;min-width:44px}
 </style>
 </head>
 <body>
@@ -204,6 +221,9 @@
   <h1>Tagesabrechnung</h1>
   <span class="save-state" id="saveState"></span>
 </header>
+<div class="notice-bar info hidden" id="noticeBar" role="alert"><span class="nt" id="noticeText"></span><button type="button" id="noticeBtn" class="hidden"></button><button type="button" id="noticeOk">OK</button></div>
+<div class="inv-banner hidden" id="invBanner" role="alert"></div>
+<div class="dlg hidden" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><div class="dlg-box" id="dlgBox"><h3 id="dlgTitle"></h3><p id="dlgText"></p><div class="dlg-btns" id="dlgBtns"></div></div></div>
 <nav class="tabs">
   <button data-tab="tag" class="on">Tag</button>
   <button data-tab="monat">Monat</button>
@@ -255,8 +275,8 @@
       <div class="card">
         <h2>Waschzählerstand gesamt <span class="sum" id="sumWaesche"></span></h2>
         <div class="g3" style="grid-template-columns:1fr 1fr 1fr">
-          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="waStart" inputmode="numeric" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="waEnde" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="waStart" data-kind="int" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="waEnde" data-kind="int" inputmode="numeric" autocomplete="off"></div>
           <div class="big f" style="text-align:right"><span class="lbl">Total Autos</span><b id="waTotal" style="font-size:22px"></b></div>
         </div>
         <div class="wmsg hidden" id="waWarn"></div>
@@ -264,8 +284,8 @@
       <div class="card">
         <h2>Kassen-Umsatzzähler <span class="sum" id="sumKasse"></span></h2>
         <div class="g3">
-          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="kaStart" inputmode="decimal" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="kaEnde" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Start</label><input class="num" id="kaStart" data-kind="money" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="kaEnde" data-kind="money" inputmode="decimal" autocomplete="off"></div>
           <div class="f" style="text-align:right"><span class="lbl">Umsatz Waschstrasse</span><b id="waschUmsatz" style="font-size:20px"></b></div>
         </div>
         <div class="info hidden" id="kaInfo"></div>
@@ -286,8 +306,8 @@
       <div class="card">
         <h2>EC / Kreditkarte (Terminal)</h2>
         <div class="g2">
-          <div class="f"><label class="lbl">EC Tagesumsatz Terminal (CHF)</label><input class="num" id="ecTerminal" inputmode="decimal" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Anzahl Transaktionen</label><input class="num" id="ecTrans" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">EC Tagesumsatz Terminal (CHF)</label><input class="num" id="ecTerminal" data-kind="money" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Transaktionen</label><input class="num" id="ecTrans" data-kind="int" inputmode="numeric" autocomplete="off"></div>
         </div>
         <p class="note">Der Terminal-Total enthält das Trinkgeld, das mit Karte bezahlt wurde (Waschkarten und Zusatzartikel mit EC werden separat abgezogen). Ohne Eingabe wird der erwartete Wert verwendet.</p>
       </div>
@@ -308,8 +328,8 @@
       <div class="card">
         <h2>Bon (gezählt)</h2>
         <div class="g2">
-          <div class="f"><label class="lbl">Bon Total (gezählt, CHF)</label><input class="num" id="bonGez" inputmode="decimal" autocomplete="off"></div>
-          <div class="f"><label class="lbl">Anzahl Bons</label><input class="num" id="bonGezAnz" inputmode="numeric" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Bon Total (gezählt, CHF)</label><input class="num" id="bonGez" data-kind="money" inputmode="decimal" autocomplete="off"></div>
+          <div class="f"><label class="lbl">Anzahl Bons</label><input class="num" id="bonGezAnz" data-kind="int" inputmode="numeric" autocomplete="off"></div>
         </div>
         <div class="wmsg hidden" id="bonGezMsg"></div>
       </div>
@@ -406,6 +426,7 @@
         <div class="diff-box" id="ecDiffBox2"><div class="t">Differenz EC Fr.</div><div class="v" id="ecDiffVal2"></div></div>
         <h3>Bar Noten / Münz in Fr.</h3><table class="zs"><tbody id="zs5"></tbody></table>
         <div class="diff-box" id="diffBox"><div class="t">Differenz Bar (gezählt − Tagsumsatz Bar)</div><div class="v" id="diffVal"></div></div>
+        <div class="info hidden" id="rundHint"></div>
         <h3>Bemerkungen</h3>
         <textarea id="bemerk" rows="4" aria-label="Bemerkungen" style="font:inherit;font-size:17px;width:100%;border:1.5px solid #bfcbd2;border-radius:10px;padding:8px 10px"></textarea>
         <p class="note">Formeln: Tagsumsatz = Waschstrasse (Kassenzähler Ende − Start) + Waschkarten + Zusatzartikel + Staubsauger. − EC = EC Tagesumsatz (Terminal, inkl. Trinkgeld) + Waschkarten EC + Zusatzartikel EC. Tagsumsatz Bar = Tagsumsatz − Bon − EC − Abzug. Differenz Bar = Total Bar gezählt − Tagsumsatz Bar. Differenz EC = Terminal − (EC Programme + Gesamte Trinkgeld). Trinkgeld ist kein Umsatz.</p>
@@ -486,8 +507,9 @@
       <button class="btn" id="importJson">Daten importieren (JSON)</button>
     </div>
     <input type="file" id="importFile" accept="application/json,.json" class="hidden">
-    <p class="note">Die Daten sind in Version 1 nur auf diesem Gerät gespeichert (Browser-Speicher). Bitte regelmässig eine Sicherung exportieren. Die Cloud-Speicherung kommt später.</p>
+    <p class="note">Die Daten sind nur auf diesem Gerät gespeichert (Browser-Speicher). Bitte regelmässig eine Sicherung exportieren (mindestens einmal pro Woche). Die Cloud-Speicherung kommt später.</p>
     <p class="note" id="storageInfo"></p>
+    <p class="note" id="versionInfo"></p>
   </div>
 </section>
 </main>
@@ -520,14 +542,19 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
+const APP_VERSION = 'v8';           // = Name des Service-Worker-Caches (wsabr-v8)
+const APP_STAND = '14.12.2026';
+const LS_META = 'wsabr.meta';
 
 /* =====================================================================
    SPEICHER-SCHICHT  (später: durch Supabase ersetzen, gleiche Funktionen)
    Alle Funktionen geben Promises zurück, damit ein Cloud-Adapter passt.
    ===================================================================== */
 const Storage = {
-  async saveDay(date, data) { localStorage.setItem(LS_DAY + date, JSON.stringify(data)); },
-  async loadDay(date) { const raw = localStorage.getItem(LS_DAY + date); return raw ? JSON.parse(raw) : null; },
+  saveDaySync(date, data) { localStorage.setItem(LS_DAY + date, JSON.stringify(data)); },
+  loadDaySync(date) { const raw = localStorage.getItem(LS_DAY + date); return raw ? JSON.parse(raw) : null; },
+  async saveDay(date, data) { this.saveDaySync(date, data); },
+  async loadDay(date) { return this.loadDaySync(date); },
   async deleteDay(date) { localStorage.removeItem(LS_DAY + date); },
   async listDays() {
     const out = [];
@@ -548,15 +575,27 @@ const $ = (id) => document.getElementById(id);
 const q = (s) => document.querySelector(s);
 const qa = (s) => Array.from(document.querySelectorAll(s));
 
-// "14,50" / "14.50" / "1'234.50" → Zahl. Leer/ungültig → 0
-function num(v) {
-  if (typeof v === 'number') return isFinite(v) ? v : 0;
-  if (v == null) return 0;
-  let s = String(v).trim().replace(/[’'\s]/g, '');
-  if (!s) return 0;
-  s = s.replace(',', '.');
-  const n = parseFloat(s);
-  return isFinite(n) ? n : 0;
+// Strenge Zahl-Erkennung: "14,50" / "14.50" / "1'234.50" gültig, "1.234,50", "2abc", "1e5" ungültig.
+// Ergebnis: Zahl oder null (leer/ungültig/zu gross)
+const NUM_MAX = 1e9;
+function parseNum(v) {
+  if (typeof v === 'number') return isFinite(v) && Math.abs(v) < NUM_MAX ? v : null;
+  if (v == null) return null;
+  const t = String(v).replace(/[\s'’]/g, '').replace(',', '.');
+  if (t === '' || !/^-?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null;
+  const n = parseFloat(t);
+  return isFinite(n) && Math.abs(n) < NUM_MAX ? n : null;
+}
+const parseInputNum = parseNum;
+// Leer/ungültig → 0
+function num(v) { const n = parseNum(v); return n == null ? 0 : n; }
+// 'ok' | 'bad' für ein Eingabefeld. kind: 'money' (≥ 0) | 'int' (ganze Zahl ≥ 0). Leer ist ok.
+function fieldBad(v, kind) {
+  if (v == null || String(v).trim() === '') return false;
+  const n = parseNum(v);
+  if (n == null || n < 0) return true;
+  if (kind === 'int' && !Number.isInteger(n)) return true;
+  return false;
 }
 const filled = (v) => String(v == null ? '' : v).trim() !== '';
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -570,6 +609,7 @@ function bonPreisOf(d, i) {
   return num(d && d.preise ? d.preise[i] : 0);
 }
 function fmt(n) {           // 1234.5 → "1'234.50"
+  if (!isFinite(n) || Math.abs(n) >= 1e15) return '–';
   n = r2(n);
   const neg = n < 0;
   const [a, b] = Math.abs(n).toFixed(2).split('.');
@@ -669,6 +709,8 @@ function normalizeDay(d, date) {
   const nProg = Math.max(9, a(d.programme).length, a(d.preise).length);
   const out = Object.assign(emptyDay(date), d);
   out.date = date;
+  out.carryFrom = (typeof d.carryFrom === 'string' && validDateStr(d.carryFrom)) ? d.carryFrom : null;
+  out.hinweis = typeof d.hinweis === 'string' ? d.hinweis : '';
   out.staub = Array.from({ length: 5 }, (_, i) => Object.assign({ umsatz: '', zaehler: '' }, a(out.staub)[i]));
   out.programme = Array.from({ length: nProg }, (_, i) => Object.assign(emptyProg(), a(out.programme)[i]));
   out.karten = a(out.karten).map(r => Object.assign(emptyKarte(), r));
@@ -685,14 +727,33 @@ function normalizeDay(d, date) {
   if (!out.bargeld || typeof out.bargeld !== 'object') out.bargeld = {};
   const pr = Array.isArray(out.preise) && out.preise.length >= 9 ? out.preise.slice() : settings.preise.slice();
   while (pr.length < nProg) pr.push(settings.preise[pr.length] != null ? settings.preise[pr.length] : 0);
-  out.preise = pr.slice(0, nProg);
+  // ungültige / negative Preise im Tag (z. B. aus einer fremden Datei) → Preis aus den Einstellungen
+  out.preise = pr.slice(0, nProg).map((x, i) => { const n = parseNum(x); return (n != null && n >= 0) ? x : (parseNum(settings.preise[i]) != null ? settings.preise[i] : 0); });
+  if (Array.isArray(out.bonPreise)) out.bonPreise = out.bonPreise.map(x => { if (x == null || x === '') return null; const n = parseNum(x); return (n != null && n >= 0) ? x : null; });
   return out;
 }
 
 /* =====================================================================
    BERECHNUNG  (alle Formeln hier)
    ===================================================================== */
-function calc(d) {
+// Ungültige / negative / nicht ganzzahlige Eingaben werden nicht gerechnet (zählen wie leer); im Formular sind sie rot
+function sanitizeDay(d) {
+  const S = (v, k) => fieldBad(v, k) ? '' : v;
+  const o = Object.assign({}, d);
+  o.staub = d.staub.map(r => Object.assign({}, r, { umsatz: S(r.umsatz, 'money') }));
+  const rowS = (r) => Object.assign({}, r, { wert: S(r.wert, 'money'), barAnz: S(r.barAnz, 'int'), ecAnz: S(r.ecAnz, 'int'), trink: S(r.trink, 'money') });
+  o.karten = d.karten.map(rowS); o.zusatz = d.zusatz.map(rowS);
+  o.programme = d.programme.map(p => Object.assign({}, p, { start: S(p.start, 'int'), ende: S(p.ende, 'int'), ecAnz: S(p.ecAnz, 'int'), trink: S(p.trink, 'money'), bonAnz: S(p.bonAnz, 'int') }));
+  o.waesche = { start: S(d.waesche.start, 'int'), ende: S(d.waesche.ende, 'int') };
+  o.kasse = { start: S(d.kasse.start, 'money'), ende: S(d.kasse.ende, 'money') };
+  o.ec = Object.assign({}, d.ec, { terminal: S(d.ec.terminal, 'money'), transaktionen: S(d.ec.transaktionen, 'int') });
+  o.bonGez = Object.assign({}, d.bonGez, { total: S(d.bonGez && d.bonGez.total, 'money'), anzahl: S(d.bonGez && d.bonGez.anzahl, 'int') });
+  o.auszahlungen = d.auszahlungen.map(r => Object.assign({}, r, { betrag: S(r.betrag, 'money') }));
+  o.bargeld = {}; Object.keys(d.bargeld || {}).forEach(k => { o.bargeld[k] = S(d.bargeld[k], 'int'); });
+  return o;
+}
+function calc(d) { return calcRaw(sanitizeDay(d)); }
+function calcRaw(d) {
   const preise = d.preise;
   const sumBy = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
 
@@ -798,7 +859,8 @@ function calc(d) {
            waHas, waAnzahl, abzug, bargeld, noten, muenzen, barGezaehlt, tagesumsatz, bon,
            trinkTotal, ecErwartet, ecTerminalEntered, ecTerminal, ecDiff, ecAbzug,
            tagesumsatzBar, barAnteile, barVorAbzug, differenz,
-           ecTrans: filled(d.ec.transaktionen) ? num(d.ec.transaktionen) : prog.ecAnz, bonAnz: prog.bonAnz };
+           ecTrans: filled(d.ec.transaktionen) ? num(d.ec.transaktionen) : prog.ecAnz, bonAnz: prog.bonAnz,
+           bonGezNum: num(bg.total), bonGezAnzNum: num(bg.anzahl) };
 }
 
 // >>> EINZIGE STELLE FÜR DIE BAR-SOLL-FORMEL <<<
@@ -826,18 +888,183 @@ function isDayEmpty(d) {
     d.auszahlungen.some(r => filled(r.text) || filled(r.betrag)) || Object.values(d.bargeld).some(filled));
 }
 
-async function persist() {
-  if (!day) return;
-  day.updatedAt = new Date().toISOString();
-  try {
-    if (isDayEmpty(day)) await Storage.deleteDay(currentDate);
-    else await Storage.saveDay(currentDate, day);
-    $('saveState').textContent = '✓ gespeichert';
-  } catch (e) {
-    $('saveState').textContent = '⚠ nicht gespeichert';
+/* ---------------------------------------------------------------------
+   MEHRERE FENSTER / TABS: gemeinsamer Speicher → Änderungen des anderen Fensters werden übernommen
+   und mit den eigenen zusammengeführt (3-Wege-Abgleich), nie blind überschrieben.
+   --------------------------------------------------------------------- */
+const jclone = (o) => JSON.parse(JSON.stringify(o));
+const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((r, x) => { r[x] = v[x]; return r; }, {}) : v);
+const jeq = (a, b) => canon(a) === canon(b);
+const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+let knownRev = null;    // Stand (rev) dieses Tages, wie wir ihn zuletzt gelesen/geschrieben haben
+let baseDay = null;     // Kopie dieses Standes
+const revOf = (st) => (st && (st.rev || st.updatedAt)) || null;
+function merge3(base, ours, theirs, st, path) {
+  if (jeq(ours, theirs)) return ours;
+  if (jeq(ours, base)) return theirs;      // nur das andere Fenster hat geändert
+  if (jeq(theirs, base)) return ours;      // nur wir haben geändert
+  if (isObj(ours) && isObj(theirs)) {
+    const b = isObj(base) ? base : {}, out = {};
+    new Set(Object.keys(ours).concat(Object.keys(theirs))).forEach(k => {
+      if (k === 'updatedAt' || k === 'rev') return;
+      out[k] = merge3(b[k], ours[k], theirs[k], st, path + '.' + k);
+    });
+    return out;
   }
-  savedList = await Storage.listDays();
-  renderSavedDays();
+  if (Array.isArray(ours) && Array.isArray(theirs) && Array.isArray(base) && ours.length === theirs.length && ours.length === base.length) {
+    return ours.map((x, i) => merge3(base[i], x, theirs[i], st, path + '.' + i));
+  }
+  st.conflicts++; st.paths.push(path);     // beide haben dasselbe Feld unterschiedlich geändert → der schon gespeicherte (andere) Wert gewinnt
+  return theirs;
+}
+let adopting = false;
+function adoptOther(theirsStored, rev) {
+  if (adopting) return;
+  adopting = true;
+  try {
+    const theirs = theirsStored ? normalizeDay(theirsStored, currentDate) : emptyDay(currentDate);
+    const ours = jclone(day), st = { conflicts: 0, paths: [] };
+    const merged = merge3(baseDay || emptyDay(currentDate), ours, theirs, st, '');
+    merged.updatedAt = theirs.updatedAt || null; merged.rev = theirs.rev;
+    const pend = !jeq(Object.assign({}, merged, { updatedAt: 0, rev: 0 }), Object.assign({}, theirs, { updatedAt: 0, rev: 0 }));
+    day = normalizeDay(merged, currentDate);
+    knownRev = rev; baseDay = jclone(theirs);
+    renderAllKeepFocus();
+    const deleted = !theirsStored;
+    if (st.conflicts) showNotice('⚠ Dieser Tag wurde gleichzeitig in einem anderen Fenster geändert. ' + st.conflicts + (st.conflicts === 1 ? ' Feld war' : ' Felder waren') + ' an beiden Stellen unterschiedlich – dort gilt der Wert aus dem anderen Fenster. Bitte prüfen.', 'info', 20000);
+    else if (pend) showNotice('ℹ Dieser Tag wurde in einem anderen Fenster geändert. Die Änderungen wurden übernommen und mit deinen Eingaben zusammengeführt.', 'info', 12000);
+    else showNotice(deleted ? 'ℹ Dieser Tag wurde in einem anderen Fenster gelöscht.' : 'ℹ Dieser Tag wurde in einem anderen Fenster geändert – die neuen Werte sind jetzt hier sichtbar.', 'info', 12000);
+    return pend;
+  } finally { adopting = false; }
+}
+// Fokus beim Neuaufbau der Eingaben erhalten (Feld + Cursor)
+function renderAllKeepFocus() {
+  const a = document.activeElement;
+  let key = null;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+    if (a.id) key = { id: a.id };
+    else if (a.getAttribute('aria-label')) {
+      const lab = a.getAttribute('aria-label');
+      key = { lab, idx: qa('input,textarea').filter(x => x.getAttribute('aria-label') === lab).indexOf(a) };
+    }
+    if (key) { key.s = a.selectionStart; key.e = a.selectionEnd; }
+  }
+  renderAll();
+  if (key) {
+    const n = key.id ? $(key.id) : qa('input,textarea').filter(x => x.getAttribute('aria-label') === key.lab)[key.idx];
+    if (n) { n.focus(); try { n.setSelectionRange(key.s, key.e); } catch (e) {} }
+  }
+}
+// Vom Speicher lesen und prüfen, ob ein anderes Fenster diesen Tag geändert hat
+function syncFromStorage() {
+  if (!day || adopting) return;
+  let raw = null, st = null;
+  try { raw = localStorage.getItem(LS_DAY + currentDate); if (raw) st = JSON.parse(raw); } catch (e) { return; }
+  const rev = revOf(st);
+  if (rev === knownRev) return;
+  const pend = adoptOther(st, rev);
+  if (pend) persist();
+  recalc();
+}
+window.addEventListener('storage', async (e) => {
+  if (e.storageArea && e.storageArea !== localStorage) return;
+  if (e.key === null || e.key === LS_DAY + currentDate) syncFromStorage();
+  if (e.key === null || (e.key && e.key.startsWith(LS_DAY))) { savedList = await Storage.listDays(); renderSavedDays(); }
+  if (e.key === null || e.key === LS_SETTINGS) {
+    try { const raw = localStorage.getItem(LS_SETTINGS); if (raw) applySettings(JSON.parse(raw)); } catch (x) {}
+    renderSettings(); renderPricePage(); renderBon();
+    showNotice('ℹ Einstellungen wurden in einem anderen Fenster geändert und übernommen.', 'info', 8000);
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncFromStorage(); });
+window.addEventListener('focus', syncFromStorage);
+window.addEventListener('pageshow', syncFromStorage);
+
+/* ---------------------------------------------------------------------
+   MELDUNGEN / DIALOG
+   --------------------------------------------------------------------- */
+let noticeTimer = null, noticeKind = null;
+function showNotice(text, kind, ms, btn) {
+  const bar = $('noticeBar'); if (!bar) return;
+  if (noticeKind === 'err-save' && kind !== 'err-save') return;   // Speicherfehler nicht überdecken
+  noticeKind = kind === 'err-save' ? 'err-save' : null;
+  bar.className = 'notice-bar ' + (kind === 'info' ? 'info' : 'err');
+  $('noticeText').textContent = text;
+  const b = $('noticeBtn');
+  if (btn) { b.textContent = btn.label; b.onclick = btn.fn; b.classList.remove('hidden'); } else b.classList.add('hidden');
+  $('noticeOk').classList.toggle('hidden', kind === 'err-save');
+  clearTimeout(noticeTimer);
+  if (ms) noticeTimer = setTimeout(hideNotice, ms);
+}
+function hideNotice() { noticeKind = null; clearTimeout(noticeTimer); const bar = $('noticeBar'); if (bar) bar.classList.add('hidden'); }
+let dlgResolve = null;
+// Dialog mit eigenen Schaltflächen → Promise mit der id der gewählten Schaltfläche (null bei Schliessen durch einen neuen Dialog)
+function askDialog(title, text, buttons, isErr) {
+  if (dlgResolve) { dlgResolve(null); dlgResolve = null; }
+  $('dlgTitle').textContent = title; $('dlgText').textContent = text;
+  $('dlgBox').className = 'dlg-box' + (isErr ? ' err' : '');
+  const bx = $('dlgBtns'); bx.innerHTML = '';
+  return new Promise(res => {
+    dlgResolve = res;
+    buttons.forEach(b => {
+      const x = el('button', { class: 'btn' + (b.pri ? ' pri' : ''), type: 'button', 'data-dlg': b.id }, b.label);
+      x.addEventListener('click', () => { $('dlg').classList.add('hidden'); dlgResolve = null; res(b.id); });
+      bx.append(x);
+    });
+    $('dlg').classList.remove('hidden');
+    const f = bx.querySelector('button'); if (f) f.focus();
+  });
+}
+$('noticeOk').addEventListener('click', hideNotice);
+
+/* ---------------------------------------------------------------------
+   SPEICHERN
+   --------------------------------------------------------------------- */
+let saveFailed = false;
+const isQuotaErr = (e) => !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+function onSaveError(e, what) {
+  const quota = isQuotaErr(e);
+  const ss = $('saveState'); ss.textContent = '⚠ NICHT gespeichert'; ss.classList.add('err');
+  const msg = quota
+    ? '⚠ Speicher voll – ' + (what || 'die letzte Eingabe') + ' wurde NICHT gespeichert! Jetzt eine Sicherung exportieren und alte Tage löschen.'
+    : '⚠ Speichern fehlgeschlagen – ' + (what || 'die letzte Eingabe') + ' wurde NICHT gespeichert! (' + ((e && e.message) || 'unbekannter Fehler') + ')';
+  showNotice(msg, 'err-save', 0, { label: 'Sicherung', fn: () => { exportJson(); } });
+  if (!saveFailed) {
+    saveFailed = true;
+    askDialog(quota ? 'Speicher voll – nicht gespeichert!' : 'Speichern fehlgeschlagen!',
+      (quota ? 'Der Speicher dieses Geräts (Browser) ist voll. ' : 'Die Daten konnten nicht gespeichert werden. ') +
+      'Deine letzte Eingabe ist NICHT gespeichert und geht verloren, wenn du die App schliesst.\n\n' +
+      '1. Jetzt „Sicherung exportieren“ tippen (enthält auch den aktuellen, noch nicht gespeicherten Tag).\n' +
+      '2. Danach alte Tage löschen oder Speicher auf dem Gerät freigeben.\n\nBis das Speichern wieder klappt, bleibt oben eine rote Meldung stehen.',
+      [{ id: 'export', label: 'Sicherung exportieren', pri: true }, { id: 'ok', label: 'Verstanden' }], true)
+      .then(r => { if (r === 'export') exportJson(); });
+  }
+}
+function onSaveOk() {
+  const ss = $('saveState'); ss.textContent = '✓ gespeichert'; ss.classList.remove('err');
+  if (saveFailed) { saveFailed = false; if (noticeKind === 'err-save') hideNotice(); toast('Speichern funktioniert wieder.'); }
+}
+window.addEventListener('beforeunload', (e) => { if (saveFailed) { e.preventDefault(); e.returnValue = ''; } });
+
+function persist() {
+  if (!day) return Promise.resolve();
+  // 1. hat ein anderes Fenster diesen Tag inzwischen gespeichert? → zusammenführen, nicht überschreiben
+  let st = null;
+  try { const raw = localStorage.getItem(LS_DAY + currentDate); if (raw) st = JSON.parse(raw); } catch (e) { st = null; }
+  const rev = revOf(st);
+  if (rev !== knownRev) adoptOther(st, rev);
+  // 2. speichern
+  const now = new Date().toISOString();
+  day.updatedAt = now; day.rev = now + '-' + Math.random().toString(36).slice(2, 7);
+  try {
+    if (isDayEmpty(day)) { localStorage.removeItem(LS_DAY + currentDate); knownRev = null; }
+    else { Storage.saveDaySync(currentDate, day); knownRev = day.rev; }
+    baseDay = jclone(day);
+    onSaveOk();
+  } catch (e) {
+    onSaveError(e, 'die letzte Eingabe');
+  }
+  return Storage.listDays().then(l => { savedList = l; renderSavedDays(); });
 }
 function onChange() { persist(); recalc(); }
 
@@ -855,13 +1082,13 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 function numInput(value, oninput, extra = {}) {
-  const i = el('input', Object.assign({ type: 'text', inputmode: 'decimal', class: 'num', placeholder: '', autocomplete: 'off' }, extra));
+  const i = el('input', Object.assign({ type: 'text', inputmode: 'decimal', class: 'num', placeholder: '', autocomplete: 'off', 'data-kind': 'money' }, extra));
   i.value = value == null ? '' : value;
   i.addEventListener('input', () => oninput(i.value, i));
   i.addEventListener('focus', () => i.select());
   return i;
 }
-function intInput(value, oninput, extra = {}) { return numInput(value, oninput, Object.assign({ inputmode: 'numeric' }, extra)); }
+function intInput(value, oninput, extra = {}) { return numInput(value, oninput, Object.assign({ inputmode: 'numeric', 'data-kind': 'int' }, extra)); }
 function textInput(value, oninput, extra = {}) {
   const i = el('input', Object.assign({ type: 'text', autocomplete: 'off' }, extra));
   i.value = value == null ? '' : value;
@@ -962,7 +1189,7 @@ function renderStaub() {
   day.staub.forEach((r, i) => st.append(el('tr', {}, [
     el('td', { class: 'name' }, 'Staubsauger ' + (i + 1)),
     el('td', {}, numInput(r.umsatz, v => { r.umsatz = v; onChange(); }, { 'aria-label': 'Staubsauger ' + (i + 1) + ' Umsatz', 'data-staub': i })),
-    el('td', {}, intInput(r.zaehler, v => { r.zaehler = v; persist(); }, { 'aria-label': 'Staubsauger ' + (i + 1) + ' Zählerstand', 'data-szaehler': i }))
+    el('td', {}, intInput(r.zaehler, v => { r.zaehler = v; persist(); }, { 'aria-label': 'Staubsauger ' + (i + 1) + ' Zählerstand', 'data-szaehler': i, 'data-kind': 'money' }))
   ])));
 }
 
@@ -1035,7 +1262,7 @@ function buildPageMenu() {
 }
 function showPage(i) {
   i = Math.max(0, Math.min(PAGES.length - 1, i));
-  if (pricesUnlocked && PAGES[currentPage] && PAGES[currentPage].id === 'preise' && i !== currentPage) { pricesUnlocked = false; renderPriceLock(); }
+  if (pricesUnlocked && PAGES[currentPage] && PAGES[currentPage].id === 'preise' && i !== currentPage) { pricesUnlocked = false; priceScope = 'all'; renderPriceLock(); }
   currentPage = i;
   qa('.pg').forEach((sec, k) => sec.classList.toggle('on', k === i));
   qa('.chip').forEach((b, k) => b.classList.toggle('on', k === i));
@@ -1056,7 +1283,23 @@ function kvRows(rows) {
   return rows.map(([l, v, cls]) => '<tr class="' + (cls || '') + '"><td class="l">' + l + '</td><td>' + (typeof v === 'number' ? fmt(v) : v) + '</td></tr>').join('');
 }
 
+function markInvalid() {
+  let n = 0;
+  qa('input[data-kind]').forEach(e => {
+    const bad = fieldBad(e.value, e.dataset.kind);
+    e.classList.toggle('fld-inv', bad);
+    if (bad) n++;
+  });
+  const b = $('invBanner');
+  if (b) {
+    b.textContent = n === 1 ? '⚠ 1 ungültige Eingabe (rot) – wird nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz).'
+      : '⚠ ' + n + ' ungültige Eingaben (rot) – werden nicht gerechnet. Nur Zahlen ≥ 0 eintragen (Anzahlen ganz).';
+    b.classList.toggle('hidden', !n || $('tab-tag').classList.contains('hidden') && $('tab-mehr').classList.contains('hidden') && false);
+  }
+  return n;
+}
 function recalc() {
+  markInvalid();
   const c = calc(day);
   // Programme
   c.prog.rows.forEach((p, i) => {
@@ -1145,8 +1388,8 @@ function recalc() {
   // Bon-Kontrolle
   $('bonCtrlBody').innerHTML = kvRows([
     ['Bon aus Programmen (Bon Anzahl × Bon-Preis)', c.bonErwartet, 'total'], ['Anzahl Bon aus Programmen', String(c.prog.bonAnz)],
-    ['Bon Total (gezählt)', c.bonGezEntered ? num(day.bonGez.total) : '–'],
-    ['Anzahl Bons (gezählt)', c.bonGezAnzEntered ? String(num(day.bonGez.anzahl)) : '–']]);
+    ['Bon Total (gezählt)', c.bonGezEntered ? c.bonGezNum : '–'],
+    ['Anzahl Bons (gezählt)', c.bonGezAnzEntered ? String(c.bonGezAnzNum) : '–']]);
   const bonTxt = c.bonDiff === null ? '–' : fmt(c.bonDiff);
   const bonBad = (!c.bonGezEntered && c.bonErwartet > 0.005) || (c.bonDiff !== null && Math.abs(c.bonDiff) > 0.005);
   $('bonDiffBox').className = 'diff-box ' + (bonBad ? 'bad' : diffCls(c.bonDiff));
@@ -1157,8 +1400,8 @@ function recalc() {
   const bm = $('bonGezMsg');
   const bmsgs = [];
   if (!c.bonGezEntered && c.bonErwartet > 0.005) bmsgs.push('Bon Total (gezählt) fehlt – erwartet ' + fmt(c.bonErwartet) + '.');
-  else if (c.bonDiff !== null && Math.abs(c.bonDiff) > 0.005) bmsgs.push('Bon Total gezählt ' + fmt(num(day.bonGez.total)) + ' ≠ Bon aus Programmen ' + fmt(c.bonErwartet) + '.');
-  if (anzBad) bmsgs.push('Anzahl Bons gezählt ' + num(day.bonGez.anzahl) + ' ≠ Anzahl Bon aus Programmen ' + c.prog.bonAnz + '.');
+  else if (c.bonDiff !== null && Math.abs(c.bonDiff) > 0.005) bmsgs.push('Bon Total gezählt ' + fmt(c.bonGezNum) + ' ≠ Bon aus Programmen ' + fmt(c.bonErwartet) + '.');
+  if (anzBad) bmsgs.push('Anzahl Bons gezählt ' + c.bonGezAnzNum + ' ≠ Anzahl Bon aus Programmen ' + c.prog.bonAnz + '.');
   bm.textContent = bmsgs.join(' '); bm.classList.toggle('hidden', !bmsgs.length);
   $('ecDiffVal').textContent = ecTxt; $('ecDiffVal2').textContent = ecTxt;
 
@@ -1179,6 +1422,14 @@ function recalc() {
   const ok = Math.abs(c.differenz) < 0.005;
   $('diffBox').className = 'diff-box ' + (ok ? 'ok' : 'bad');
   $('diffVal').textContent = fmt(c.differenz);
+  // Hinweis: Bargeld wird auf 5 Rappen gezählt
+  const rh = $('rundHint');
+  if (rh) {
+    const cents = Math.round(Math.abs(c.tagesumsatzBar) * 100);
+    const odd = cents % 5 !== 0;
+    rh.textContent = odd ? 'ℹ Tagsumsatz Bar ' + fmt(c.tagesumsatzBar) + ' ist kein Vielfaches von 0.05. Bargeld lässt sich nur in 5-Rappen-Schritten zählen – eine Differenz bis ±0.02 ist dann normal (Rundung).' : '';
+    rh.classList.toggle('hidden', !odd);
+  }
 
   // Fusszeile
   setT('#fbUmsatz', fmt(c.tagesumsatz));
@@ -1199,9 +1450,11 @@ async function openDay(date) {
   currentDate = date;
   const stored = await Storage.loadDay(date);
   day = normalizeDay(stored, date);
-  $('saveState').textContent = stored ? '✓ gespeichert' : '';
+  knownRev = revOf(stored); baseDay = jclone(day);
+  if (!saveFailed) { $('saveState').textContent = stored ? '✓ gespeichert' : ''; $('saveState').classList.remove('err'); }
   renderAll();
   renderSavedDays();
+  if (pricesUnlocked) { pricesUnlocked = false; priceScope = 'all'; renderPriceLock(); }   // Preise beim Tageswechsel wieder sperren
 }
 
 async function takePrevCounters() {
@@ -1233,6 +1486,7 @@ function newDayTarget() {
 async function createNewDay() {
   savedList = await Storage.listDays();
   const target = newDayTarget();
+  if (target > todayStr() && !confirm('Achtung: Der neue Tag wäre der ' + fmtDate(target) + ' – das liegt in der Zukunft (heute ist der ' + fmtDate(todayStr()) + ').\n\nHast du „Neuer Tag“ aus Versehen zweimal getippt? Wirklich einen Tag in der Zukunft anlegen?')) return;
   const stored = await Storage.loadDay(target);
   if (stored && !isDayEmpty(normalizeDay(stored, target))) {
     if (!confirm('Der ' + fmtDate(target) + ' hat schon Daten. Start-Zähler mit den Ende-Zählern des letzten gespeicherten Tages überschreiben?')) {
@@ -1295,7 +1549,7 @@ async function renderMonth() {
 /* =====================================================================
    EINSTELLUNGEN
    ===================================================================== */
-function saveSettings() { Storage.saveSettings(settings); }
+function saveSettings() { return Storage.saveSettings(settings).then(() => { onSaveOk(); }, (e) => { onSaveError(e, 'die Einstellungen'); }); }
 // Zusätzliches Programm (z. B. P10) in den Einstellungen
 function addProgram(preis) {
   settings.preise.push(r2(num(preis)));
@@ -1314,6 +1568,7 @@ function removeProgram(i) {
    PREISE: gesperrt, bis "Preise ändern" bestätigt wird; "Speichern" sperrt wieder
    ===================================================================== */
 let pricesUnlocked = false;
+let priceScope = 'all';   // 'all' = auch für neue Tage, 'day' = nur für den geöffneten Tag
 // Preis für Programm i des geöffneten Tages (alte Tage behalten ihre eigenen Preise)
 function dayPrice(i) {
   if (day && i < day.preise.length && day.preise[i] != null) return num(day.preise[i]);
@@ -1322,8 +1577,10 @@ function dayPrice(i) {
 function priceCount() { return Math.max(settings.preise.length, day ? day.preise.length : 0); }
 function setPrice(i, v) {
   if (!pricesUnlocked || !filled(v)) return;
-  const val = r2(num(v));
-  settings.preise[i] = val; saveSettings();
+  const pn = parseNum(v);
+  if (pn == null || pn < 0 || pn >= 10000) { markInvalid(); toast('Ungültiger Preis – nicht gespeichert (nur Zahl ≥ 0).'); return; }
+  const val = r2(pn);
+  if (priceScope !== 'day') { settings.preise[i] = val; saveSettings(); }
   if (day && i < day.programme.length) day.preise[i] = val;   // gilt für den geöffneten Tag
   // andere Preis-Eingaben (Mehr / Seite Preise) angleichen, ohne das gerade bearbeitete Feld
   qa('[data-priceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(val); });
@@ -1335,19 +1592,27 @@ function setPrice(i, v) {
 // Bon-Preis: leer = folgt dem Programm-Preis
 function setBonPrice(i, v) {
   if (!pricesUnlocked) return;
+  if (filled(v)) { const pn = parseNum(v); if (pn == null || pn < 0 || pn >= 10000) { markInvalid(); toast('Ungültiger Bon-Preis – nicht gespeichert (nur Zahl ≥ 0).'); return; } }
   const val = filled(v) ? r2(num(v)) : null;
-  if (!Array.isArray(settings.bonPreise)) settings.bonPreise = [];
-  settings.bonPreise[i] = val; saveSettings();
+  if (priceScope !== 'day') { if (!Array.isArray(settings.bonPreise)) settings.bonPreise = []; settings.bonPreise[i] = val; saveSettings(); }
   if (day) { if (!Array.isArray(day.bonPreise)) day.bonPreise = []; day.bonPreise[i] = val; }
   qa('[data-bonpriceinp="' + i + '"]').forEach(x => { if (x !== document.activeElement) x.value = s2(bonPreisOf(day, i)); });
   recalc(); persist();
 }
-function unlockPrices() {
+async function unlockPrices() {
   if (!confirm('Preise wirklich ändern?')) return;
+  priceScope = 'all';
+  if (currentDate !== todayStr()) {
+    const r = await askDialog('Preise für welchen Tag?',
+      'Der ' + fmtDate(currentDate) + ' ist nicht heute.\n\n„Nur für diesen Tag“: nur dieser Tag bekommt die neuen Preise, neue Tage behalten die bisherigen Standard-Preise.\n\n„Auch für neue Tage“: die neuen Preise werden zusätzlich als Standard für alle neuen Tage gespeichert.',
+      [{ id: 'day', label: 'Nur für diesen Tag', pri: true }, { id: 'all', label: 'Auch für neue Tage' }, { id: 'cancel', label: 'Abbrechen' }]);
+    if (r !== 'day' && r !== 'all') return;
+    priceScope = r;
+  }
   pricesUnlocked = true; renderPriceLock();
 }
 function lockPrices() {
-  pricesUnlocked = false; renderPriceLock();
+  pricesUnlocked = false; priceScope = 'all'; renderPriceLock();
   toast('Preise gespeichert und gesperrt.');
 }
 function renderPriceLock() {
@@ -1359,7 +1624,7 @@ function renderPriceLock() {
   qa('[data-priceinp], [data-bonpriceinp]').forEach(x => { if (pricesUnlocked) x.removeAttribute('readonly'); else x.setAttribute('readonly', ''); });
   qa('.price-row .lk').forEach(x => { x.textContent = lk; });
   const st = $('priceLockState');
-  if (st) st.textContent = pricesUnlocked ? '🔓 Entsperrt – Preise können geändert werden. Danach „Speichern“ tippen.' : '🔒 Preise sind gesperrt. Zum Ändern „Preise ändern“ tippen.';
+  if (st) st.textContent = pricesUnlocked ? '🔓 Entsperrt – Preise können geändert werden' + (priceScope === 'day' ? ' (nur für den ' + fmtDate(currentDate) + ')' : '') + '. Danach „Speichern“ tippen.' : '🔒 Preise sind gesperrt. Zum Ändern „Preise ändern“ tippen.';
   renderPricePage();
   renderSettingsPrices();
   recalc();
@@ -1371,7 +1636,7 @@ function renderPricePage() {
   for (let i = 0; i < priceCount(); i++) {
     const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1) + ' (Seite Preise)', 'data-priceinp': i });
     if (!pricesUnlocked) inp.setAttribute('readonly', '');
-    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
+    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); markInvalid(); });
     const binp = numInput(s2(bonPreisOf(day, i)), v => setBonPrice(i, v), { 'aria-label': 'Bon-Preis ' + progName(i), 'data-bonpriceinp': i });
     if (!pricesUnlocked) binp.setAttribute('readonly', '');
     binp.addEventListener('blur', () => { binp.value = s2(bonPreisOf(day, i)); renderPricePage(); });
@@ -1393,7 +1658,7 @@ function renderSettingsPrices() {
   for (let i = 0; i < priceCount(); i++) {
     const inp = numInput(s2(dayPrice(i)), v => setPrice(i, v), { 'aria-label': 'Preis P' + (i + 1), 'data-priceinp': i });
     if (!pricesUnlocked) inp.setAttribute('readonly', '');
-    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); });
+    inp.addEventListener('blur', () => { inp.value = s2(dayPrice(i)); markInvalid(); });
     const cells = [el('td', { class: 'name pname' }, progName(i)), el('td', {}, inp), el('td', { class: 'l' }, 'CHF ' + (pricesUnlocked ? '🔓' : '🔒'))];
     if (pricesUnlocked && i >= 9 && i === settings.preise.length - 1) cells.push(el('td', {}, delBtn(() => removeProgram(i))));
     pr.append(el('tr', {}, cells));
@@ -1429,40 +1694,168 @@ function download(filename, content, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-async function exportJson() {
-  const days = {};
-  for (const d of await Storage.listDays()) days[d] = await Storage.loadDay(d);
-  const data = { app: 'waschstrasse-abrechnung', version: 2, exportedAt: new Date().toISOString(), settings, days };
-  download('waschstrasse-sicherung-' + todayStr() + '.json', JSON.stringify(data, null, 2), 'application/json');
-  toast('Sicherung exportiert (' + Object.keys(days).length + ' Tage).');
+// Einstellungen prüfen. Ergebnis: { out: gültige Teile, problems: [Texte] }
+function cleanSettings(s) {
+  const out = {}, problems = [];
+  if (!isObj(s)) return { out, problems: ['Einstellungen fehlen oder sind kein Objekt'] };
+  const okMoney = (x) => { const n = parseNum(x); return n != null && n >= 0 && n < 10000; };
+  if (s.preise !== undefined) {
+    if (Array.isArray(s.preise) && s.preise.length >= 9 && s.preise.length <= 40 && s.preise.every(okMoney)) out.preise = s.preise.map(x => r2(num(x)));
+    else problems.push('Preise sind ungültig (leer, negativ, keine Zahl oder unvollständig) – werden nicht übernommen');
+  }
+  if (s.bonPreise !== undefined) {
+    if (Array.isArray(s.bonPreise) && s.bonPreise.length <= 40 && s.bonPreise.every(x => x == null || x === '' || okMoney(x))) out.bonPreise = s.bonPreise.map(x => (x == null || x === '') ? null : r2(num(x)));
+    else problems.push('Bon-Preise sind ungültig – werden nicht übernommen');
+  }
+  if (s.artikel !== undefined) {
+    if (Array.isArray(s.artikel) && s.artikel.length <= 60 && s.artikel.every(a => isObj(a) && (a.wert == null || a.wert === '' || okMoney(a.wert))))
+      out.artikel = s.artikel.map(a => ({ name: String(a.name || '').slice(0, 120), nr: String(a.nr || '').slice(0, 60), wert: filled(a.wert) ? s2(a.wert) : '' }));
+    else problems.push('Vorlage Zusatzartikel ist ungültig – wird nicht übernommen');
+  }
+  if (s.kartenWerte !== undefined) {
+    if (Array.isArray(s.kartenWerte) && s.kartenWerte.length <= 60 && s.kartenWerte.every(x => x === '' || x == null || okMoney(x))) out.kartenWerte = s.kartenWerte.map(x => x == null ? '' : String(x));
+    else problems.push('Vorlage Waschkarten ist ungültig – wird nicht übernommen');
+  }
+  if (s.name !== undefined) {
+    if (typeof s.name === 'string' && s.name.length <= 100) out.name = s.name;
+    else problems.push('Name ist ungültig – wird nicht übernommen');
+  }
+  return { out, problems };
 }
-function mergeSettings(s) {
-  if (!s || typeof s !== 'object') return;
-  if (Array.isArray(s.preise) && s.preise.length >= 9) settings.preise = s.preise.map(num);
-  if (Array.isArray(s.artikel)) settings.artikel = s.artikel.map(a => ({ name: String(a.name || ''), nr: String(a.nr || ''), wert: s2(a.wert) }));
-  if (Array.isArray(s.kartenWerte)) settings.kartenWerte = s.kartenWerte.map(String);
-  if (typeof s.name === 'string') settings.name = s.name;
-  if (Array.isArray(s.bonPreise)) settings.bonPreise = s.bonPreise.map(x => (x == null || x === '') ? null : num(x));
+function applySettings(s) { if (s && typeof s === 'object') Object.assign(settings, cleanSettings(s).out); }
+// Alles, was gespeichert ist, plus den aktuell offenen (evtl. nicht speicherbaren) Tag
+async function collectExport() {
+  const days = {};
+  for (const d of await Storage.listDays()) { try { days[d] = await Storage.loadDay(d); } catch (e) {} }
+  if (day && !isDayEmpty(day)) days[currentDate] = day;
+  return { app: 'waschstrasse-abrechnung', version: 2, exportedAt: new Date().toISOString(), settings, days };
+}
+function loadMeta() { try { const m = JSON.parse(localStorage.getItem(LS_META) || '{}'); return isObj(m) ? m : {}; } catch (e) { return {}; } }
+function saveMeta(m) { try { localStorage.setItem(LS_META, JSON.stringify(m)); } catch (e) {} }
+// Sicherung: wenn möglich über das Teilen-Menü des Geräts (Dateien / Meine Dateien / Google Drive …), sonst als Download
+async function exportJson() {
+  const data = await collectExport();
+  const name = 'Tagesabrechnung_Sicherung_' + todayStr() + '.json';
+  const text = JSON.stringify(data, null, 2);
+  let how = 'download';
+  try {
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); how = 'share'; }
+      catch (e) {
+        if (e && e.name === 'AbortError') { toast('Sicherung abgebrochen – nichts gespeichert.'); return; }
+        how = 'download';
+      }
+    }
+  } catch (e) { how = 'download'; }
+  if (how === 'download') download(name, text, 'application/json');
+  const m = loadMeta(); m.lastExport = new Date().toISOString(); saveMeta(m);
+  if (noticeKind !== 'err-save') hideNotice();
+  renderBackupInfo();
+  toast('Sicherung ' + (how === 'share' ? 'geteilt/gespeichert' : 'heruntergeladen') + ' (' + Object.keys(data.days).length + ' Tage).');
+}
+function daysSince(iso) { const t = Date.parse(iso); return isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000); }
+function renderBackupInfo() {
+  const m = loadMeta();
+  const el_ = $('storageInfo'); if (!el_) return;
+  const base = el_.dataset.base || '';
+  const d = m.lastExport ? daysSince(m.lastExport) : null;
+  el_.textContent = base + (base ? ' ' : '') + (m.lastExport ? 'Letzte Sicherung: ' + fmtDate(m.lastExport.slice(0, 10)) + (d != null ? ' (vor ' + d + ' Tag' + (d === 1 ? '' : 'en') + ')' : '') + '.' : 'Noch keine Sicherung exportiert.');
+}
+// Erinnerung: länger als 7 Tage keine Sicherung (und es gibt Daten)
+async function backupReminder() {
+  const m = loadMeta();
+  if (!m.firstSeen) { m.firstSeen = new Date().toISOString(); saveMeta(m); }
+  const list = await Storage.listDays();
+  if (!list.length) return;
+  const ref = m.lastExport || m.firstSeen;
+  const d = daysSince(ref);
+  if (d == null || d < 7) return;
+  if (m.lastRemind === todayStr()) return;
+  m.lastRemind = todayStr(); saveMeta(m);
+  showNotice('ℹ ' + (m.lastExport ? 'Die letzte Sicherung ist ' + d + ' Tage alt.' : 'Es wurde noch nie eine Sicherung exportiert.') + ' Bitte jetzt eine Sicherung machen (Mehr → Alle Daten exportieren).', 'info', 0, { label: 'Jetzt sichern', fn: exportJson });
+}
+function validIsoDate(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const [y, m, dd] = d.split('-').map(Number);
+  if (y < 2000 || y > 2100) return false;
+  const t = new Date(y, m - 1, dd);
+  return t.getFullYear() === y && t.getMonth() === m - 1 && t.getDate() === dd;
 }
 async function importJsonFile(file) {
-  try {
-    const data = JSON.parse(await file.text());
-    if (!data || typeof data.days !== 'object') throw new Error('Format');
-    const n = Object.keys(data.days).length;
-    if (!confirm(n + ' Tage importieren? Tage mit gleichem Datum werden überschrieben.')) return;
-    for (const [d, v] of Object.entries(data.days)) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) await Storage.saveDay(d, normalizeDay(v, d));
-    }
-    mergeSettings(data.settings); await Storage.saveSettings(settings);
-    savedList = await Storage.listDays();
-    await openDay(currentDate); renderSettings(); renderMonth();
-    toast(n + ' Tage importiert.');
-  } catch (e) {
-    alert('Die Datei konnte nicht gelesen werden. Bitte eine mit dieser App exportierte JSON-Sicherung wählen.');
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch (e) { await askDialog('Import nicht möglich', 'Die Datei ist keine gültige JSON-Datei und kann nicht gelesen werden.\n\nEs wurde nichts verändert. Bitte eine mit dieser App exportierte Sicherung (JSON) wählen.', [{ id: 'ok', label: 'OK', pri: true }], true); return; }
+  if (!isObj(data) || !isObj(data.days)) {
+    await askDialog('Import nicht möglich', 'Das ist keine Sicherung dieser App (der Bereich „days“ fehlt).\n\nEs wurde nichts verändert.', [{ id: 'ok', label: 'OK', pri: true }], true); return;
   }
+  // Tage prüfen
+  const good = [], bad = [];
+  for (const [d, v] of Object.entries(data.days)) {
+    if (!validIsoDate(d)) { bad.push(d + ' (ungültiges Datum)'); continue; }
+    if (!isObj(v)) { bad.push(fmtDate(d) + ' (leer oder kein Tag)'); continue; }
+    try { const nd = normalizeDay(v, d); calc(nd); good.push([d, nd]); }
+    catch (e) { bad.push(fmtDate(d) + ' (fehlerhafte Daten)'); }
+  }
+  // Einstellungen prüfen
+  let cs = { out: {}, problems: [] };
+  if (data.settings !== undefined) cs = cleanSettings(data.settings);
+  const hasSettings = Object.keys(cs.out).length > 0;
+  if (!good.length && !hasSettings) {
+    await askDialog('Import nicht möglich', 'In der Datei wurde nichts Brauchbares gefunden.' + (bad.length ? '\n\nAbgelehnt: ' + bad.slice(0, 8).join(', ') : '') + '\n\nEs wurde nichts verändert.', [{ id: 'ok', label: 'OK', pri: true }], true); return;
+  }
+  let txt = good.length + ' Tage importieren? Tage mit gleichem Datum werden überschrieben.\n\nVorher wird automatisch eine Sicherung deiner jetzigen Daten heruntergeladen.';
+  if (bad.length) txt += '\n\n' + bad.length + ' Einträge werden NICHT importiert: ' + bad.slice(0, 6).join(', ') + (bad.length > 6 ? ' …' : '') + '.';
+  const go = await askDialog('Daten importieren', txt, [{ id: 'go', label: 'Importieren', pri: true }, { id: 'cancel', label: 'Abbrechen' }]);
+  if (go !== 'go') return;
+  // Preise / Einstellungen: nur nach ausdrücklicher Bestätigung ersetzen
+  let takeSettings = false;
+  if (hasSettings) {
+    const parts = [];
+    if (cs.out.preise) parts.push('Preise: ' + cs.out.preise.map(x => fmt(x)).join(' / ') + '\n(jetzt: ' + settings.preise.map(x => fmt(x)).join(' / ') + ')');
+    if (cs.out.bonPreise) parts.push('Bon-Preise');
+    if (cs.out.artikel) parts.push('Vorlage Zusatzartikel');
+    if (cs.out.kartenWerte) parts.push('Vorlage Waschkarten');
+    if (cs.out.name !== undefined) parts.push('Name: ' + cs.out.name);
+    let t2 = 'Die Datei enthält Einstellungen:\n\n' + parts.join('\n') + '\n\nDiese Einstellungen jetzt ersetzen? Bei „Nein“ bleiben deine jetzigen Preise und Einstellungen unverändert (die Tage werden trotzdem importiert, jeder Tag behält seine eigenen Preise).';
+    if (cs.problems.length) t2 += '\n\nIgnoriert (ungültig): ' + cs.problems.join('; ') + '.';
+    takeSettings = (await askDialog('Preise & Einstellungen ersetzen?', t2, [{ id: 'yes', label: 'Ja, ersetzen' }, { id: 'no', label: 'Nein, jetzige behalten', pri: true }])) === 'yes';
+  }
+  // Automatische Sicherung der jetzigen Daten (Download), bevor etwas verändert wird
+  try {
+    const cur = await collectExport();
+    const hh = new Date(); const stamp = todayStr() + '-' + pad(hh.getHours()) + pad(hh.getMinutes());
+    download('Tagesabrechnung_Sicherung_vor_Import_' + stamp + '.json', JSON.stringify(cur, null, 2), 'application/json');
+  } catch (e) {}
+  // Schreiben mit Rücknahme: alle betroffenen Schlüssel merken, bei Fehler zurücksetzen
+  const keys = good.map(([d]) => LS_DAY + d).concat(takeSettings ? [LS_SETTINGS] : []);
+  const snap = {};
+  keys.forEach(k => { snap[k] = localStorage.getItem(k); });
+  const oldSettings = jclone(settings);
+  try {
+    for (const [d, nd] of good) { Storage.saveDaySync(d, nd); }
+    if (takeSettings) { Object.assign(settings, cs.out); localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); }
+  } catch (e) {
+    let rbFail = false;
+    keys.forEach(k => { try { if (snap[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, snap[k]); } catch (x) { rbFail = true; } });
+    Object.keys(settings).forEach(k => delete settings[k]); Object.assign(settings, oldSettings);
+    await askDialog('Import abgebrochen', (isQuotaErr(e) ? 'Der Speicher dieses Geräts ist voll – die Daten passen nicht mehr hinein.' : 'Beim Speichern ist ein Fehler aufgetreten (' + errText(e) + ').') +
+      '\n\n' + (rbFail ? 'ACHTUNG: Die Rücknahme war nicht vollständig. Bitte die automatisch heruntergeladene Sicherung „Tagesabrechnung_Sicherung_vor_Import_…“ verwenden.' : 'Alles wurde auf den Stand vor dem Import zurückgesetzt – es wurde nichts verändert.') +
+      '\n\nTipp: Zuerst alte Tage löschen oder Speicher freigeben.', [{ id: 'ok', label: 'OK', pri: true }], true);
+    savedList = await Storage.listDays(); renderSavedDays();
+    return;
+  }
+  savedList = await Storage.listDays();
+  await openDay(currentDate); renderSettings(); renderMonth();
+  toast(good.length + ' Tage importiert' + (takeSettings ? ', Einstellungen ersetzt' : '') + (bad.length ? ' (' + bad.length + ' abgelehnt)' : '') + '.');
 }
 
-const csvCell = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const csvCell = (v) => {
+  let s = String(v == null ? '' : v);
+  // Excel-Formeln verhindern: Text, der mit = + - @ (oder Tab/Zeilenumbruch) beginnt, bekommt ein ' davor (echte Zahlen bleiben)
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+  return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
 const cn = (n) => r2(n).toFixed(2);
 const csvRows = (rows) => rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
 
@@ -1485,8 +1878,8 @@ function dayCsv(date, d) {
   R.push(['Total', '', '', '', c.prog.anzahl, cn(c.prog.total), cn(c.trinkTotal) + ' (Gesamte Trinkgeld)', '', cn(c.prog.ecTot), '', cn(c.prog.bonTot)], []);
   R.push(['EC Tagesumsatz', cn(c.ecTerminal)], ['Anzahl Transaktionen', c.ecTrans], ['Anzahl BON', c.bonAnz], ['Differenz EC Fr.', c.ecDiff === null ? '0.00' : cn(c.ecDiff)], []);
   R.push(['Kasse Zähler Ende', d.kasse.ende], ['Kasse Zähler Start', d.kasse.start], ['Tagsumsatz Fr. (Waschstrasse)', cn(c.waschstrasse)],
-    ['Waschkarten', cn(c.kartenTot)], ['Zusatzartikel', cn(c.zusatzTot)], ['+ Staubsauger Fr.', cn(c.staub)], ['Tagsumsatz Fr.', cn(c.tagesumsatz)],
-    ['- Bon', cn(c.bon)], ['- EC', cn(c.ecAbzug)]);
+    ['Waschkarten', cn(c.kartenTot)], ['Zusatzartikel', cn(c.zusatzTot)], ['plus Staubsauger Fr.', cn(c.staub)], ['Tagsumsatz Fr.', cn(c.tagesumsatz)],
+    ['− Bon', cn(c.bon)], ['− EC', cn(c.ecAbzug)]);
   d.auszahlungen.forEach(r => R.push([r.text || 'Abzug', cn(num(r.betrag))]));
   R.push(['Tagsumsatz Bar Fr.', cn(c.tagesumsatzBar)], []);
   R.push(['Bar Noten / Münz in Fr.', 'Anzahl', 'Total']);
@@ -1527,10 +1920,12 @@ function pdfFit(doc, t, maxW) {
   return t + '..';
 }
 // Eine Tabellenzeile aus Zellen [text, breite, ausrichtung('l'|'r'|'c'), fett, schriftgrösse]; schwarze Linien, keine Farben
+let PDF_K = 1, PDF_MAXY = 0;   // PDF_K: Verkleinerungsfaktor (1 = normal), PDF_MAXY: tiefste benutzte Stelle (mm)
 function pdfRow(doc, x, y, h, cells) {
   let cx = x;
+  PDF_MAXY = Math.max(PDF_MAXY, y + h);
   cells.forEach(([t, w, a, b, fs]) => {
-    fs = fs || 7;
+    fs = (fs || 7) * PDF_K;
     doc.setLineWidth(0.15); doc.setDrawColor(0, 0, 0); doc.rect(cx, y, w, h, 'S');
     if (t !== '' && t != null) {
       doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(fs); doc.setTextColor(0, 0, 0);
@@ -1545,19 +1940,21 @@ function pdfRow(doc, x, y, h, cells) {
 }
 // Zelle mit Zeilenumbruch (für die lange Überschrift der Auszahlungen)
 function pdfWrapCell(doc, x, y, w, lines, h, text, b) {
+  PDF_MAXY = Math.max(PDF_MAXY, y + h);
   doc.setLineWidth(0.15); doc.setDrawColor(0, 0, 0); doc.rect(x, y, w, h, 'S');
-  doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(6.5); doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(6.5 * PDF_K); doc.setTextColor(0, 0, 0);
   const ls = doc.splitTextToSize(text, w - 1.8).slice(0, lines);
-  ls.forEach((l, i) => doc.text(l, x + 0.9, y + 3 + i * 2.9));
+  ls.forEach((l, i) => doc.text(l, x + 0.9, y + 3 * PDF_K + i * 2.9 * PDF_K));
   return y + h;
 }
 
-function buildPdf(date, d) {
-  if (!window.jspdf) throw new Error('PDF-Bibliothek nicht geladen');
-  const { jsPDF } = window.jspdf;
-  const c = calc(d);
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const rh = 4.6, M = 7, W = 297;
+// Zeichnet Seite 1. o = { K: Verkleinerung, maxK/maxZ/maxA: sichtbare Zeilen, maxB: sichtbare Bemerkungs-Zeilen }.
+// Liefert { maxY, hidden: {k, z, a, b} }
+function drawPdfPage(doc, date, d, c, o) {
+  PDF_K = o.K; PDF_MAXY = 0;
+  const K = o.K;
+  const rh = 4.6 * K, M = 7, W = 297;
+  const hid = { k: 0, z: 0, a: 0, b: 0 };
   const L = 'l', R = 'r', C = 'c';
 
   // ---- Kopf ----
@@ -1584,9 +1981,12 @@ function buildPdf(date, d) {
   y = pdfRow(doc, kx, y, rh, [['Wert', 20, C, true], ['Bar', 28, C, true], ['EC', 30, C, true], ['Trinkgeld', 16, C, true]]);
   y = pdfRow(doc, kx, y, rh, [['', 20], ['Anzahl', 12, C], ['Total', 16, C], ['Anzahl', 14, C], ['Total', 16, C], ['', 16]]);
   d.karten.forEach((r, i) => {
+    if (i >= o.maxK) return;
     const k = c.karten[i];
     y = pdfRow(doc, kx, y, rh, [[raw(r.wert), 20, R], [String(k.barAnz), 12, R], [P2(k.barTot), 16, R], [String(k.ecAnz), 14, R], [P2(k.ecTot), 16, R], [entered(r.trink, P2(k.trink)), 16, R]]);
   });
+  hid.k = Math.max(0, d.karten.length - o.maxK);
+  if (hid.k) y = pdfRow(doc, kx, y, rh, [['+ ' + hid.k + ' weitere Zeilen siehe Seite 2', 94, L, false, 6]]);
   const yKarten = pdfRow(doc, kx, y, rh, [['Total Bar / EC', 20, L, true, 6], ['', 12], [P2(c.kSum.barTot), 16, R, true], ['', 14], [P2(c.kSum.ecTot), 16, R, true], ['', 16]]);
 
   /* ---- rechts oben: Waschzählerstand + Zusatzartikel ---- */
@@ -1594,18 +1994,21 @@ function buildPdf(date, d) {
   y = top;
   y = pdfRow(doc, zx, y, rh, [['Waschzählerstand gesamt', 56, L, true], [raw(d.waesche.ende), 30, R, true]]);
   y = pdfRow(doc, zx, y, rh, [['Total gewaschene Autos', 56, L, true], [c.waHas ? String(c.waAnzahl) : '', 30, R, true]]);
-  y += 1.5;
+  y += 1.5 * K;
   y = pdfRow(doc, zx, y, rh, [['Zusatzartikel', 118, L, true]]);
   y = pdfRow(doc, zx, y, rh, [['Artikel Name', 32, L, true], ['Artikel Nr.', 16, L, true], ['Wert', 12, C, true], ['Bar', 23, C, true], ['EC', 23, C, true], ['Trinkgeld', 12, C, true, 6]]);
   y = pdfRow(doc, zx, y, rh, [['', 32], ['', 16], ['', 12], ['Anzahl', 11, C], ['Total', 12, C], ['Anzahl', 11, C], ['Total', 12, C], ['', 12]]);
   d.zusatz.forEach((r, i) => {
+    if (i >= o.maxZ) return;
     const k = c.zusatz[i];
     y = pdfRow(doc, zx, y, rh, [[r.name, 32, L], [r.nr, 16, L], [filled(r.wert) ? P2(num(r.wert)) : '', 12, R], [String(k.barAnz), 11, R], [P2(k.barTot), 12, R], [String(k.ecAnz), 11, R], [P2(k.ecTot), 12, R], [entered(r.trink, P2(k.trink)), 12, R]]);
   });
+  hid.z = Math.max(0, d.zusatz.length - o.maxZ);
+  if (hid.z) y = pdfRow(doc, zx, y, rh, [['+ ' + hid.z + ' weitere Zeilen siehe Seite 2', 118, L, false, 6]]);
   const yZusatz = pdfRow(doc, zx, y, rh, [['Total Bar / EC', 32, L, true, 6.5], ['', 16], ['', 12], ['', 11], [P2(c.zSum.barTot), 12, R, true], ['', 11], [P2(c.zSum.ecTot), 12, R, true], ['', 12]]);
 
   /* ---- Mitte links: Programme ---- */
-  const py = Math.max(yStaub, yKarten, yZusatz) + 4;
+  const py = Math.max(yStaub, yKarten, yZusatz) + 4 * K;
   y = py;
   y = pdfRow(doc, M, y, rh, [['Umsatz Waschstrasse nach Programmen', 150, L, true]]);
   y = pdfRow(doc, M, y, rh, [['', 56], ['', 24], ['EC', 42, C, true], ['Bon', 28, C, true]]);
@@ -1617,7 +2020,7 @@ function buildPdf(date, d) {
   });
   y = pdfRow(doc, M, y, rh, [['Total', 16, L, true], ['', 12], [String(c.prog.anzahl), 11, R, true], [P2(c.prog.total), 17, R, true], ['Gesamte Trinkgeld', 24, L, true, 6.5],
     [P2(c.trinkTotal), 14, R, true], ['', 11], [P2(c.prog.ecTot), 17, R, true], ['', 11], [P2(c.prog.bonTot), 17, R, true]]);
-  y += 3;
+  y += 3 * K;
   y = pdfRow(doc, M, y, rh, [['EC Tagesumsatz', 45, L, true], [P2(c.ecTerminal), 22, R, true]]);
   y = pdfRow(doc, M, y, rh, [['Anzahl Transaktionen', 45, L, true], [String(c.ecTrans), 22, R, true]]);
   y = pdfRow(doc, M, y, rh, [['Anzahl BON', 45, L, true], [String(c.bonAnz), 22, R, true]]);
@@ -1632,10 +2035,13 @@ function buildPdf(date, d) {
   line('Tagsumsatz Fr.', G(c.waschstrasse)); line('waschkarten', G(c.kartenTot)); line('Zusatzartikel', P2(c.zusatzTot));
   line('+ Staubsauger Fr.', G(c.staub)); line('Tagsumsatz Fr.', P2(c.tagesumsatz), true);
   line('- Bon', P2(c.bon)); line('- EC', P2(c.ecAbzug));
-  if (d.auszahlungen.length) d.auszahlungen.forEach(r => line(r.text || 'Abzug', G(num(r.betrag))));
-  else line('Abzug', '');
+  if (d.auszahlungen.length) {
+    d.auszahlungen.forEach((r, i) => { if (i < o.maxA) line(r.text || 'Abzug', G(num(r.betrag))); });
+    hid.a = Math.max(0, d.auszahlungen.length - o.maxA);
+    if (hid.a) line('+ ' + hid.a + ' weitere (Seite 2)', G(r2(d.auszahlungen.slice(o.maxA).reduce((t, r) => t + num(r.betrag), 0))));
+  } else line('Abzug', '');
   line('Tagsumsatz Bar Fr.', P2(c.tagesumsatzBar), true);
-  y += 3;
+  y += 3 * K;
   // Münzen (separate Tabelle)
   y = pdfRow(doc, cx, y, rh, [['Münzen', 24, L, true], ['Anzahl', 18, C, true], ['Total', 22, C, true]]);
   MUENZEN.forEach(dn => {
@@ -1649,9 +2055,11 @@ function buildPdf(date, d) {
   const bx = 230, bw = W - M - bx;
   y = py;
   y = pdfWrapCell(doc, bx, y, bw, 3, 10.5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : retour Fr.', true);
-  if (d.auszahlungen.length) d.auszahlungen.forEach(r => { y = pdfRow(doc, bx, y, rh, [[G(num(r.betrag)), bw, R]]); });
-  else y = pdfRow(doc, bx, y, rh, [['', bw]]);
-  y += 3;
+  if (d.auszahlungen.length) {
+    d.auszahlungen.forEach((r, i) => { if (i < o.maxA) y = pdfRow(doc, bx, y, rh, [[G(num(r.betrag)), bw, R]]); });
+    if (hid.a) y = pdfRow(doc, bx, y, rh, [['+ ' + hid.a + ' weitere: ' + G(r2(d.auszahlungen.slice(o.maxA).reduce((t, r) => t + num(r.betrag), 0))), bw, R, false, 6]]);
+  } else y = pdfRow(doc, bx, y, rh, [['', bw]]);
+  y += 3 * K;
   y = pdfRow(doc, bx, y, rh, [['Bar Noten / Münz in Fr.', bw, L, true]]);
   NOTEN.forEach(dn => {
     const k = denomKey(dn), cnt = d.bargeld[k];
@@ -1661,7 +2069,7 @@ function buildPdf(date, d) {
   y = pdfRow(doc, bx, y, rh, [['Münzen', 36, L], [P2(c.muenzen), bw - 36, R]]);
   y = pdfRow(doc, bx, y, rh, [['Total Bar Fr.', 36, L, true], [P2(c.barGezaehlt), bw - 36, R, true]]);
   if (PDF_SHOW_DIFF_BAR) y = pdfRow(doc, bx, y, rh, [['Differenz Bar Fr.', 36, L, true], [P2(c.differenz), bw - 36, R, true]]);
-  y += 3;
+  y += 3 * K;
   y = pdfRow(doc, bx, y, rh, [['Waschstrasse', 36, L], [P2(c.barAnteile.wasch), bw - 36, R]]);
   y = pdfRow(doc, bx, y, rh, [['Waschkarten', 36, L], [P2(c.barAnteile.karten), bw - 36, R]]);
   y = pdfRow(doc, bx, y, rh, [['Zusatzartikel', 36, L], [P2(c.barAnteile.zusatz), bw - 36, R]]);
@@ -1669,11 +2077,89 @@ function buildPdf(date, d) {
 
   /* ---- unten: Bemerkungen (Fliesstext unter den Tabellen) ---- */
   if (filled(d.bemerkungen)) {
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(0, 0, 0);
-    const lines = doc.splitTextToSize(String(d.bemerkungen), 150);
-    const maxLines = Math.floor((203 - (yLeftEnd + 6)) / 3.6);
-    doc.text(lines.slice(0, Math.max(1, maxLines)), M, yLeftEnd + 6);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8 * K); doc.setTextColor(0, 0, 0);
+    let lines = doc.splitTextToSize(String(d.bemerkungen), 150);
+    if (lines.length > o.maxB) { hid.b = lines.length - o.maxB; lines = lines.slice(0, Math.max(0, o.maxB)); if (lines.length) lines[lines.length - 1] = pdfFit(doc, lines[lines.length - 1], 120) + ' … (weiter auf Seite 2)'; else lines = ['Bemerkungen: siehe Seite 2']; }
+    const ty = yLeftEnd + 6 * K, lh = doc.getFontSize() * doc.getLineHeightFactor() * 0.3528;
+    doc.text(lines, M, ty);
+    PDF_MAXY = Math.max(PDF_MAXY, ty + (lines.length - 1) * lh + 1.2 * K);
   }
+  return { maxY: PDF_MAXY, hidden: hid };
+}
+
+const PDF_LIMIT = 203, PDF_KMIN = 0.62;
+// Folgeseite(n): alles, was auf Seite 1 nicht vollständig Platz hatte
+function drawPdfPage2(doc, date, d, c, hid) {
+  PDF_K = 1;
+  const M = 7, W = 297, rh = 4.6;
+  let y = 0;
+  const head = () => {
+    doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(settings.name || '', M, 11);
+    doc.setFontSize(13); doc.text('Tagesabrechnung von der Waschstrasse – Fortsetzung', W / 2, 12, { align: 'center' });
+    doc.setFontSize(10); doc.text('Datum  ' + fmtDate(date), W - M, 11, { align: 'right' });
+    y = 19;
+  };
+  const need = (h) => { if (y + h > 203) { doc.addPage(); head(); } };
+  const row = (cells) => { need(rh); y = pdfRow(doc, M, y, rh, cells); };
+  doc.addPage(); head();
+  if (hid.k) {
+    need(rh * 3); y = pdfRow(doc, M, y, rh, [['Waschkarten', 150, 'l', true]]);
+    row([['Wert', 25, 'c', true], ['Bar Anzahl', 25, 'c', true], ['Bar Total', 25, 'c', true], ['EC Anzahl', 25, 'c', true], ['EC Total', 25, 'c', true], ['Trinkgeld', 25, 'c', true]]);
+    d.karten.forEach((r, i) => { const k = c.karten[i]; row([[raw(r.wert), 25, 'r'], [String(k.barAnz), 25, 'r'], [P2(k.barTot), 25, 'r'], [String(k.ecAnz), 25, 'r'], [P2(k.ecTot), 25, 'r'], [entered(r.trink, P2(k.trink)), 25, 'r']]); });
+    y += 4;
+  }
+  if (hid.z) {
+    need(rh * 3); y = pdfRow(doc, M, y, rh, [['Zusatzartikel', 250, 'l', true]]);
+    row([['Artikel Name', 70, 'l', true], ['Artikel Nr.', 30, 'l', true], ['Wert', 20, 'c', true], ['Bar Anzahl', 25, 'c', true], ['Bar Total', 25, 'c', true], ['EC Anzahl', 25, 'c', true], ['EC Total', 25, 'c', true], ['Trinkgeld', 25, 'c', true]]);
+    d.zusatz.forEach((r, i) => { const k = c.zusatz[i]; row([[r.name, 70, 'l'], [r.nr, 30, 'l'], [filled(r.wert) ? P2(num(r.wert)) : '', 20, 'r'], [String(k.barAnz), 25, 'r'], [P2(k.barTot), 25, 'r'], [String(k.ecAnz), 25, 'r'], [P2(k.ecTot), 25, 'r'], [entered(r.trink, P2(k.trink)), 25, 'r']]); });
+    row([['Total Bar / EC', 70, 'l', true], ['', 30], ['', 20], ['', 25], [P2(c.zSum.barTot), 25, 'r', true], ['', 25], [P2(c.zSum.ecTot), 25, 'r', true], ['', 25]]);
+    y += 4;
+  }
+  if (hid.a) {
+    need(rh * 3); y = pdfRow(doc, M, y, rh, [['Auszahlungen', 150, 'l', true]]);
+    d.auszahlungen.forEach(r => row([[r.text || 'Abzug', 120, 'l'], [G(num(r.betrag)), 30, 'r']]));
+    row([['Total Auszahlungen', 120, 'l', true], [P2(c.abzug), 30, 'r', true]]);
+    y += 4;
+  }
+  if (hid.b && filled(d.bemerkungen)) {
+    need(rh * 2); y = pdfRow(doc, M, y, rh, [['Bemerkungen', 283, 'l', true]]);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(0, 0, 0);
+    String(d.bemerkungen).split('\n').forEach(par => {
+      doc.splitTextToSize(par === '' ? ' ' : par, 280).forEach(l => { need(3.6); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(l, M + 1, y + 3); y += 3.6; });
+    });
+  }
+}
+
+function buildPdf(date, d) {
+  if (!window.jspdf) throw new Error('PDF-Bibliothek nicht geladen');
+  const { jsPDF } = window.jspdf;
+  d = sanitizeDay(d);              // ungültige Eingaben erscheinen wie in der Berechnung nicht im PDF
+  const c = calc(d);
+  const mk = () => new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const top = 19;
+  const o = { K: 1, maxK: d.karten.length, maxZ: d.zusatz.length, maxA: d.auszahlungen.length, maxB: 1e9 };
+  let r = drawPdfPage(mk(), date, d, c, o);
+  if (r.maxY > PDF_LIMIT) {
+    // 1. alles gleichmässig verkleinern (bleibt auf einer Seite)
+    o.K = Math.max(PDF_KMIN, (PDF_LIMIT - top) / (r.maxY - top) * 0.995);
+    r = drawPdfPage(mk(), date, d, c, o);
+    while (r.maxY > PDF_LIMIT && o.K > PDF_KMIN) { o.K = Math.max(PDF_KMIN, o.K * 0.97); r = drawPdfPage(mk(), date, d, c, o); }
+    // 2. reicht das nicht: lange Listen kürzen, der Rest kommt auf Seite 2 (Summen bleiben immer vollständig auf Seite 1)
+    let guard = 0;
+    const nLines = filled(d.bemerkungen) ? mk().splitTextToSize(String(d.bemerkungen), 150).length : 0;
+    if (r.maxY > PDF_LIMIT) o.maxB = nLines;
+    while (r.maxY > PDF_LIMIT && guard++ < 2000) {
+      const cand = [['maxK', o.maxK], ['maxZ', o.maxZ], ['maxA', o.maxA], ['maxB', o.maxB]].filter(x => x[1] > (x[0] === 'maxB' ? 1 : 0));
+      if (!cand.length) break;
+      cand.sort((a, b) => b[1] - a[1]);
+      o[cand[0][0]] -= 1;
+      r = drawPdfPage(mk(), date, d, c, o);
+    }
+  }
+  const doc = mk();
+  r = drawPdfPage(doc, date, d, c, o);
+  if (r.hidden.k || r.hidden.z || r.hidden.a || r.hidden.b) drawPdfPage2(doc, date, d, c, r.hidden);
+  PDF_K = 1;
   return doc;
 }
 
@@ -1690,7 +2176,7 @@ async function makePdf() {
     download(name, blob, 'application/pdf');
     toast('PDF erstellt: ' + name);
   } catch (e) {
-    alert('PDF konnte nicht erstellt werden: ' + (e && e.message ? e.message : e));
+    alert('PDF konnte nicht erstellt werden: ' + errText(e));
   }
 }
 
@@ -1703,7 +2189,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 function showTab(name) {
-  if (pricesUnlocked && name !== 'mehr' && !$('tab-mehr').classList.contains('hidden')) { pricesUnlocked = false; renderPriceLock(); }
+  if (pricesUnlocked && name !== 'mehr' && !$('tab-mehr').classList.contains('hidden')) { pricesUnlocked = false; priceScope = 'all'; renderPriceLock(); }
   ['tag', 'monat', 'mehr'].forEach(t => {
     $('tab-' + t).classList.toggle('hidden', t !== name);
     q('nav.tabs button[data-tab="' + t + '"]').classList.toggle('on', t === name);
@@ -1893,7 +2379,7 @@ function parseReceipt(words) {
   if (gi >= 0) { const nums = info[gi].row.filter(w => isNumericTok(w.t)); if (nums.length) res.gesamt = parseNumTok(nums[nums.length - 1].t, true); }
   return res;
 }
-function validDateStr(s) { if (!s) return false; const [y, m, d] = s.split('-').map(Number); return y >= 2020 && y <= 2099 && m >= 1 && m <= 12 && d >= 1 && d <= 31; }
+function validDateStr(s) { if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const [y, m, d] = s.split('-').map(Number); if (y < 2020 || y > 2099) return false; const t = new Date(y, m - 1, d); return t.getFullYear() === y && t.getMonth() === m - 1 && t.getDate() === d; }
 // Programme mit Preis > 0 (P10 mit 0.00 und L.. werden ignoriert; Preis fehlt, aber Umsatz vorhanden -> zählt)
 function activePrograms(p) { return p.programs.filter(x => x.umsatz != null && !(x.preis != null && x.preis === 0)); }
 function scoreParse(p) {
@@ -2021,7 +2507,6 @@ async function ocrReadReceipt(blob, onProgress) {
    ===================================================================== */
 const fmtInt = (v) => v == null ? '' : String(v);
 const fmtMoney = (v) => v == null ? '' : s2(v);
-function parseInputNum(v) { const t = String(v == null ? '' : v).replace(/[\s'’]/g, '').replace(',', '.'); if (t === '' || !/^-?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null; return parseFloat(t); }
 
 let ocrReview = null;
 let ocrSide = 'ende';   // 'start' = Beleg Vortag → Zähler Start, 'ende' = Beleg heute → Zähler Ende
@@ -2069,6 +2554,12 @@ function ocrShowProgress(msg) {
   } else $('ocrProgMsg').textContent = msg;
 }
 
+function errText(e) {
+  if (e && typeof e.message === 'string' && e.message) return e.message;
+  if (typeof Event !== 'undefined' && e instanceof Event) return 'Das Foto konnte nicht geöffnet werden. Bitte ein anderes Foto (JPG oder PNG) wählen oder das Foto neu aufnehmen.';
+  if (typeof e === 'string' && e) return e;
+  return 'Unbekannter Fehler. Bitte ein anderes Foto versuchen.';
+}
 async function ocrHandleFile(file) {
   if (!file) return;
   ocrShowProgress('Foto wird vorbereitet …');
@@ -2082,7 +2573,7 @@ async function ocrHandleFile(file) {
     await ocrRenderReview();
   } catch (e) {
     ocrClose();
-    alert('Der Beleg konnte nicht gelesen werden: ' + (e && e.message ? e.message : e));
+    alert('Der Beleg konnte nicht gelesen werden: ' + errText(e));
   }
 }
 
@@ -2363,19 +2854,28 @@ $('ocrEndeGal').addEventListener('click', () => ocrPick('ende', true));
    START
    ===================================================================== */
 (async function init() {
-  mergeSettings(await Storage.loadSettings());
+  try { applySettings(await Storage.loadSettings()); } catch (e) {}
   savedList = await Storage.listDays();
   $('monthInput').value = currentDate.slice(0, 7);
   buildPageMenu();
   await openDay(currentDate);
   renderSettings();
   showTab('tag'); showPage(0);
+  $('versionInfo').textContent = 'App-Version ' + APP_VERSION + ' (Stand ' + APP_STAND + ') · Cache wsabr-' + APP_VERSION + '.';
+  let persisted = null;
+  try { if (navigator.storage && navigator.storage.persist) persisted = (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (e) {}
   try {
+    let base = '';
     if (navigator.storage && navigator.storage.estimate) {
       const est = await navigator.storage.estimate();
-      $('storageInfo').textContent = 'Belegt auf diesem Gerät: ca. ' + Math.round((est.usage || 0) / 1024) + ' KB.';
+      base = 'Belegt auf diesem Gerät: ca. ' + Math.round((est.usage || 0) / 1024) + ' KB.';
     }
+    if (persisted === true) base += ' Speicher ist vor automatischem Löschen geschützt.';
+    else if (persisted === false) base += ' Der Browser schützt den Speicher nicht vor automatischem Löschen – bitte regelmässig sichern.';
+    $('storageInfo').dataset.base = base;
   } catch (e) {}
+  renderBackupInfo();
+  backupReminder();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>
