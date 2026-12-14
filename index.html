@@ -428,8 +428,9 @@
         <h3>Bar Noten / Münz in Fr.</h3><table class="zs"><tbody id="zs5"></tbody></table>
         <div class="diff-box" id="diffBox"><div class="t">Differenz Bar (gezählt − Tagsumsatz Bar)</div><div class="v" id="diffVal"></div></div>
         <div class="info hidden" id="rundHint"></div>
-        <h3>Bemerkungen</h3>
-        <textarea id="bemerk" rows="4" aria-label="Bemerkungen" style="font:inherit;font-size:17px;width:100%;border:1.5px solid #bfcbd2;border-radius:10px;padding:8px 10px"></textarea>
+        <h3>Mitteilungen</h3>
+        <p class="note" style="margin:0 0 6px">Erscheint im PDF unten, gross wie auf dem Blatt: die erste Zeile normal, die weiteren Zeilen fett und gross. Eine Mitteilung pro Zeile.</p>
+        <textarea id="bemerk" rows="7" aria-label="Mitteilungen" placeholder="z. B. alte Waschkarte 8.5 + 10 = 18.50 Program 3&#10;Geld an Kunde zurück gegeben" style="font:inherit;font-size:18px;font-weight:600;width:100%;min-height:9em;border:2px solid #9fb2bd;border-radius:10px;padding:10px 12px;line-height:1.35"></textarea>
         <p class="note">Formeln: Tagsumsatz = Waschstrasse (Kassenzähler Ende − Start) + Waschkarten + Zusatzartikel + Staubsauger. − EC = EC Tagesumsatz (Terminal, inkl. Trinkgeld) + Waschkarten EC + Zusatzartikel EC. Tagsumsatz Bar = Tagsumsatz − Bon − EC − Abzug. Differenz Bar = Total Bar gezählt − Tagsumsatz Bar. Differenz EC = Terminal − (EC Programme + Gesamte Trinkgeld). Trinkgeld ist kein Umsatz.</p>
         <hr>
         <div class="actions">
@@ -543,7 +544,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v10';          // = Name des Service-Worker-Caches (wsabr-v10)
+const APP_VERSION = 'v11';          // = Name des Service-Worker-Caches (wsabr-v11)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -2001,142 +2002,330 @@ function pdfWrapCell(doc, x, y, w, lines, h, text, b) {
   return y + h;
 }
 
-// Zeichnet Seite 1. o = { K: Verkleinerung, maxK/maxZ/maxA: sichtbare Zeilen, maxB: sichtbare Bemerkungs-Zeilen }.
+// Mitteilungen: erste Zeile normal (12.3 pt), weitere Zeilen fett und gross (16.4 pt) wie auf dem Original-Blatt
+function pdfNotes(doc, text) {
+  const paras = String(text || '').split('\n').map(s => s.trim()).filter(s => s !== '');
+  const out = [];
+  paras.forEach((p, i) => {
+    let fs, b = true;
+    if (paras.length === 1) fs = 16.4;
+    else if (i === 0) { fs = 12.3; b = false; }
+    else fs = paras.length === 2 ? 16.4 : 12.5;
+    doc.setFont('helvetica', b ? 'bold' : 'normal');
+    let s = fs; doc.setFontSize(s);
+    while (doc.getTextWidth(p) > 192 && s > 9) { s -= 0.5; doc.setFontSize(s); }
+    const ls = doc.getTextWidth(p) > 192 ? doc.splitTextToSize(p, 192) : [p];
+    ls.forEach(l => out.push({ t: l, fs: s, b }));
+  });
+  return out;
+}
+const PDF_ORIG_ABZUG = { 'abzug staubsauger': 'Abzug Stausuger' };   // Schreibweise wie auf dem Original-Blatt
+
+// Zeichnet Seite 1 im Layout des Original-Blatts (Excel-Ausdruck, schwarz/weiss/grau).
+// Koordinaten in mm im Blatt-Rahmen (261 x 191 mm), Ursprung oben links auf der A4-Seite bei (OX, OY).
+// o = { K: Verkleinerung (alles vertikal + Schrift), maxK/maxZ/maxA: sichtbare Zeilen, maxB: sichtbare Mitteilungs-Zeilen }.
 // Liefert { maxY, hidden: {k, z, a, b} }
 function drawPdfPage(doc, date, d, c, o) {
   PDF_K = o.K; PDF_MAXY = 0;
-  const K = o.K;
-  const rh = 4.6 * K, M = 7, W = 297;
+  const K = o.K, OX = 18, OY = 8;
   const hid = { k: 0, z: 0, a: 0, b: 0 };
-  const L = 'l', R = 'r', C = 'c';
+  const Q = [];
+  const X = (v) => OX + v, Y = (v) => OY + v * K;
+  // Zelle: x,y,w,h (Blatt-mm), Text (String oder Array), Schriftgrösse, Optionen {f: Grauwert 0..1, b: false=normal, a: 'l'|'r', nb: ohne Rand, lw, cx: Textmitte (Blatt-x), dy, wrap}
+  const cell = (x, y, w, h, t, fs, p) => { Q.push({ x, y, w, h, t, fs: fs || 9, p: p || {} }); PDF_MAXY = Math.max(PDF_MAXY, OY + (y + h) * K); };
+  const grey = (f) => { const v = Math.round(f * 255); doc.setFillColor(v, v, v); };
+  const flush = () => {
+    Q.forEach(q => { if (q.p.f != null && q.p.f < 1) { grey(q.p.f); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'F'); } });
+    doc.setDrawColor(0, 0, 0);
+    Q.forEach(q => { if (q.p.nb) return; doc.setLineWidth(q.p.lw || 0.18); doc.rect(X(q.x), Y(q.y), q.w, q.h * K, 'S'); });
+    doc.setTextColor(0, 0, 0);
+    Q.forEach(q => {
+      const p = q.p;
+      if (q.t == null || q.t === '' || (Array.isArray(q.t) && !q.t.length)) return;
+      let lines = (Array.isArray(q.t) ? q.t : [q.t]).map(String);
+      let fs = q.fs * K; const maxW = q.w - (q.p.wrap ? 0.5 : 1.2);
+      doc.setFont('helvetica', p.b === false ? 'normal' : 'bold'); doc.setFontSize(fs);
+      let wmax = Math.max(...lines.map(l => doc.getTextWidth(l)));
+      if (p.ov) { /* darf über die Zelle hinausragen */ }
+      else if (wmax > maxW) {
+        if (p.wrap && lines.length === 1) {
+          const t0 = lines[0], f0 = fs;
+          let fitted = false;
+          for (const f of [0.85, 0.72, 0.62, 0.55]) { fs = f0 * f; doc.setFontSize(fs); if (doc.getTextWidth(t0) <= maxW * 0.985) { fitted = true; break; } }
+          if (!fitted) {
+            fs = f0 * 0.55; doc.setFontSize(fs); lines = doc.splitTextToSize(t0, maxW);
+            let g = 0; while (g++ < 8 && Math.max(...lines.map(l => doc.getTextWidth(l))) > maxW * 0.985) { fs *= 0.92; doc.setFontSize(fs); lines = doc.splitTextToSize(t0, maxW); }
+            lines = lines.slice(0, 3);
+          } else lines = [t0];
+        } else { fs = Math.max(fs * 0.55, fs * maxW / wmax * 0.97); doc.setFontSize(fs); }
+        lines = lines.map(l => pdfFit(doc, l, maxW));
+      }
+      const lh = fs * 0.3528 * 1.15, cap = fs * 0.3528 * 0.72;
+      const cy = Y(q.y) + (q.h * K) / 2 + (p.dy || 0) * K;
+      const y0 = cy - (lines.length - 1) * lh / 2 + cap / 2;
+      let ax, al;
+      if (p.a === 'l') { ax = X(q.x) + 1.2; al = 'left'; }
+      else if (p.a === 'r') { ax = X(q.x) + q.w - 1.2; al = 'right'; }
+      else { ax = p.cx != null ? X(p.cx) : X(q.x) + q.w / 2; al = 'center'; }
+      lines.forEach((l, i) => doc.text(l, ax, y0 + i * lh, { align: al }));
+    });
+  };
+  const sum = (arr, f) => arr.reduce((t, r) => t + (num(f(r)) || 0), 0);
+  const TH = 0.35;   // dicke Aussenlinie
 
-  // ---- Kopf ----
-  doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-  doc.text(settings.name || '', M, 11);
-  doc.setFontSize(15); doc.text('Tagesabrechnung von der Waschstrasse', W / 2, 12, { align: 'center' });
-  doc.setFontSize(10); doc.text('Datum  ' + fmtDate(date), W - M, 9.5, { align: 'right' });
+  // ---------- Zeilenzahlen / Verschiebungen ----------
+  const shownK = Math.min(d.karten.length, o.maxK), shownZ = Math.min(d.zusatz.length, o.maxZ), shownA = Math.min(d.auszahlungen.length, o.maxA);
+  hid.k = Math.max(0, d.karten.length - o.maxK); hid.z = Math.max(0, d.zusatz.length - o.maxZ); hid.a = Math.max(0, d.auszahlungen.length - o.maxA);
+  const rS = Math.max(5, d.staub.length), rK = Math.max(6, shownK + (hid.k ? 1 : 0)), rZ = Math.max(6, shownZ + (hid.z ? 1 : 0));
+  const nA = shownA + (hid.a ? 1 : 0), rA = Math.max(2, nA);
+  const hS = 4.66, hK = 4.62, hZ = 4.62, hP = 4.67;
+  const yStaubBot = 22.6 + rS * hS + 4.4, yKartenBot = 27.6 + rK * hK + 8.3, yZusatzBot = 27.3 + rZ * hZ + 9.2;
+  const dA = Math.max(0, yKartenBot - 63.5, yStaubBot - 63.5);            // Verschiebung der Mitte/links unten
+  const nP = d.programme.length, dP = Math.max(0, nP - 9) * hP;
+  const gZ = Math.max(0, yZusatzBot - 64.2);
+  const sB = gZ + (rA - 2) * 4.1;                                        // Verschiebung ab "Bar Noten / Münz"
+  const notenShown = NOTEN.filter(dn => !(dn === 1000 && !(num(d.bargeld[denomKey(dn)]) > 0)));
+  const muenzShown = MUENZEN.filter(dn => !(dn === 0.05 && !(num(d.bargeld[denomKey(dn)]) > 0)));
+  const sB2 = sB + (notenShown.length - 5) * 4.55;                       // ab Münzen-Zeile
+
+  // ---------- Kopf ----------
+  cell(0, 0.3, 261, 5.2, 'Tagesarechnung von der Wschstrasse', 12);
+  cell(0, 5.5, 74.8, 4.6, (settings.name || '') + ' /', 10.6);
+  cell(82.5, 5.5, 74.8, 4.7, 'Datum', 10.3, { a: 'l' });
+  cell(82.5, 5.5, 74.8, 4.7, fmtDate(date), 11, { nb: true, cx: 126 });
   const [yy, mm, dd] = date.split('-').map(Number);
-  doc.setFont('helvetica', 'normal'); doc.text(WD_LONG[wdIdx(date)] + ', ' + dd + '. ' + MONTHS[mm - 1] + ' ' + yy, W - M, 14, { align: 'right' });
+  cell(100, 10.4, 60, 3, WD_LONG[wdIdx(date)] + ', ' + dd + '. ' + MONTHS[mm - 1] + ' ' + yy, 8.2, { nb: true, b: false, cx: 129.7 });
+  cell(164.5, 5.5, 96.5, 4.3, 'Waschzählerstand gesamt', 9.1, { cx: 196.6 });
+  cell(164.5, 5.5, 96.5, 4.3, raw(d.waesche.ende), 10.5, { nb: true, cx: 245 });
+  cell(164.5, 9.8, 96.5, 3.8, 'Total gewaschene Autos', 9.1, { cx: 196.6 });
+  cell(164.5, 9.8, 96.5, 3.8, c.waHas ? String(c.waAnzahl) : '', 10.5, { nb: true, cx: 245 });
+  // dunkle Zellen links der Werte haben keine Füllung auf dem Original
 
-  const top = 19;
-  /* ---- links oben: Staubsauger ---- */
-  let y = top;
-  y = pdfRow(doc, M, y, rh, [['Staubsauger', 64, L, true]]);
-  y = pdfRow(doc, M, y, rh, [['Staubsauger Nr.', 26, L, true], ['Umsatz', 19, R, true], ['Zähler stand', 19, R, true]]);
-  d.staub.forEach((r, i) => { y = pdfRow(doc, M, y, rh, [['Staubsauger ' + (i + 1), 26, L], [raw(r.umsatz), 19, R], [raw(r.zaehler), 19, R]]); });
-  const yStaub = pdfRow(doc, M, y, rh, [['Total Umsatz', 26, L, true], [G(c.staub), 19, R, true], ['', 19]]);
-
-  /* ---- Mitte oben: Waschkarten ---- */
-  const kx = 74;
-  y = top;
-  y = pdfRow(doc, kx, y, rh, [['Waschkarten', 94, L, true]]);
-  y = pdfRow(doc, kx, y, rh, [['Waschkarten Nr.', 30, L], [d.kartenNr || '', 64, L, true]]);
-  y = pdfRow(doc, kx, y, rh, [['Wert', 20, C, true], ['Bar', 28, C, true], ['EC', 30, C, true], ['Trinkgeld', 16, C, true]]);
-  y = pdfRow(doc, kx, y, rh, [['', 20], ['Anzahl', 12, C], ['Total', 16, C], ['Anzahl', 14, C], ['Total', 16, C], ['', 16]]);
-  d.karten.forEach((r, i) => {
-    if (i >= o.maxK) return;
-    const k = c.karten[i];
-    y = pdfRow(doc, kx, y, rh, [[raw(r.wert), 20, R], [String(k.barAnz), 12, R], [P2(k.barTot), 16, R], [String(k.ecAnz), 14, R], [P2(k.ecTot), 16, R], [entered(r.trink, P2(k.trink)), 16, R]]);
-  });
-  hid.k = Math.max(0, d.karten.length - o.maxK);
-  if (hid.k) y = pdfRow(doc, kx, y, rh, [['+ ' + hid.k + ' weitere Zeilen siehe Seite 2', 94, L, false, 6]]);
-  const yKarten = pdfRow(doc, kx, y, rh, [['Total Bar / EC', 20, L, true, 6], ['', 12], [P2(c.kSum.barTot), 16, R, true], ['', 14], [P2(c.kSum.ecTot), 16, R, true], ['', 16]]);
-
-  /* ---- rechts oben: Waschzählerstand + Zusatzartikel ---- */
-  const zx = 172;
-  y = top;
-  y = pdfRow(doc, zx, y, rh, [['Waschzählerstand gesamt', 56, L, true], [raw(d.waesche.ende), 30, R, true]]);
-  y = pdfRow(doc, zx, y, rh, [['Total gewaschene Autos', 56, L, true], [c.waHas ? String(c.waAnzahl) : '', 30, R, true]]);
-  y += 1.5 * K;
-  y = pdfRow(doc, zx, y, rh, [['Zusatzartikel', 118, L, true]]);
-  y = pdfRow(doc, zx, y, rh, [['Artikel Name', 32, L, true], ['Artikel Nr.', 16, L, true], ['Wert', 12, C, true], ['Bar', 23, C, true], ['EC', 23, C, true], ['Trinkgeld', 12, C, true, 6]]);
-  y = pdfRow(doc, zx, y, rh, [['', 32], ['', 16], ['', 12], ['Anzahl', 11, C], ['Total', 12, C], ['Anzahl', 11, C], ['Total', 12, C], ['', 12]]);
-  d.zusatz.forEach((r, i) => {
-    if (i >= o.maxZ) return;
-    const k = c.zusatz[i];
-    y = pdfRow(doc, zx, y, rh, [[r.name, 32, L], [r.nr, 16, L], [filled(r.wert) ? P2(num(r.wert)) : '', 12, R], [String(k.barAnz), 11, R], [P2(k.barTot), 12, R], [String(k.ecAnz), 11, R], [P2(k.ecTot), 12, R], [entered(r.trink, P2(k.trink)), 12, R]]);
-  });
-  hid.z = Math.max(0, d.zusatz.length - o.maxZ);
-  if (hid.z) y = pdfRow(doc, zx, y, rh, [['+ ' + hid.z + ' weitere Zeilen siehe Seite 2', 118, L, false, 6]]);
-  const yZusatz = pdfRow(doc, zx, y, rh, [['Total Bar / EC', 32, L, true, 6.5], ['', 16], ['', 12], ['', 11], [P2(c.zSum.barTot), 12, R, true], ['', 11], [P2(c.zSum.ecTot), 12, R, true], ['', 12]]);
-
-  /* ---- Mitte links: Programme ---- */
-  const py = Math.max(yStaub, yKarten, yZusatz) + 4 * K;
-  y = py;
-  y = pdfRow(doc, M, y, rh, [['Umsatz Waschstrasse nach Programmen', 150, L, true]]);
-  y = pdfRow(doc, M, y, rh, [['', 56], ['', 24], ['EC', 42, C, true], ['Bon', 28, C, true]]);
-  y = pdfRow(doc, M, y, rh, [['Programme', 16, L, true, 6.5], ['Preise', 12, C, true], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true], ['Programme', 24, L, true, 6.5], ['Trinkgeld', 14, C, true, 6.5], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true], ['Anzahl', 11, C, true], ['Total Fr.', 17, C, true]]);
-  c.prog.rows.forEach((p, i) => {
-    const pr = d.programme[i], ec = filled(pr.ecAnz), bn = filled(pr.bonAnz);
-    y = pdfRow(doc, M, y, rh, [['P' + (i + 1), 16, L], [P2(p.preis), 12, R], [String(p.anzahl), 11, R], [P2(p.total), 17, R], ['P' + (i + 1), 24, L],
-      [entered(pr.trink, P2(p.trink)), 14, R], [ec ? String(p.ecAnz) : '', 11, R], [ec ? P2(p.ecTot) : '', 17, R], [bn ? String(p.bonAnz) : '', 11, R], [bn ? P2(p.bonTot) : '', 17, R]]);
-  });
-  y = pdfRow(doc, M, y, rh, [['Total', 16, L, true], ['', 12], [String(c.prog.anzahl), 11, R, true], [P2(c.prog.total), 17, R, true], ['Gesamte Trinkgeld', 24, L, true, 6.5],
-    [P2(c.trinkTotal), 14, R, true], ['', 11], [P2(c.prog.ecTot), 17, R, true], ['', 11], [P2(c.prog.bonTot), 17, R, true]]);
-  y += 3 * K;
-  y = pdfRow(doc, M, y, rh, [['EC Tagesumsatz', 45, L, true], [P2(c.ecTerminal), 22, R, true]]);
-  y = pdfRow(doc, M, y, rh, [['Anzahl Transaktionen', 45, L, true], [String(c.ecTrans), 22, R, true]]);
-  y = pdfRow(doc, M, y, rh, [['Anzahl BON', 45, L, true], [String(c.bonAnz), 22, R, true]]);
-  y = pdfRow(doc, M, y, rh, [['Differenz EC Fr.', 45, L, true], [P2(c.ecDiff === null ? 0 : c.ecDiff), 22, R, true]]);
-  const yLeftEnd = y;
-
-  /* ---- Mitte: Rechenblock ---- */
-  const cx = 161, lw = 44, vw = 20;
-  y = py;
-  const line = (label, val, b) => { y = pdfRow(doc, cx, y, rh, [[label, lw, L, b], [val, vw, R, b]]); };
-  line('Zähler Ende', raw(d.kasse.ende)); line('Zähler start', raw(d.kasse.start));
-  line('Tagsumsatz Fr.', G(c.waschstrasse)); line('waschkarten', G(c.kartenTot)); line('Zusatzartikel', P2(c.zusatzTot));
-  line('+ Staubsauger Fr.', G(c.staub)); line('Tagsumsatz Fr.', P2(c.tagesumsatz), true);
-  line('- Bon', P2(c.bon)); line('- EC', P2(c.ecAbzug));
-  if (d.auszahlungen.length) {
-    d.auszahlungen.forEach((r, i) => { if (i < o.maxA) line(r.text || 'Abzug', G(num(r.betrag))); });
-    hid.a = Math.max(0, d.auszahlungen.length - o.maxA);
-    if (hid.a) line('+ ' + hid.a + ' weitere (Seite 2)', G(r2(d.auszahlungen.slice(o.maxA).reduce((t, r) => t + num(r.betrag), 0))));
-  } else line('Abzug', '');
-  line('Tagsumsatz Bar Fr.', P2(c.tagesumsatzBar), true);
-  y += 3 * K;
-  // Münzen (separate Tabelle)
-  y = pdfRow(doc, cx, y, rh, [['Münzen', 24, L, true], ['Anzahl', 18, C, true], ['Total', 22, C, true]]);
-  MUENZEN.forEach(dn => {
-    const k = denomKey(dn), cnt = d.bargeld[k];
-    if (dn === 0.05 && !(num(cnt) > 0)) return;
-    y = pdfRow(doc, cx, y, rh, [[G(dn), 24, L], [raw(cnt), 18, R], [G(c.bargeld[k]), 22, R]]);
-  });
-  y = pdfRow(doc, cx, y, rh, [['Total', 24, L, true], ['', 18], [G(c.muenzen), 22, R, true]]);
-
-  /* ---- rechts: Auszahlungen, Bar Noten / Münz, Bar-Aufteilung ---- */
-  const bx = 230, bw = W - M - bx;
-  y = py;
-  y = pdfWrapCell(doc, bx, y, bw, 3, 10.5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : retour Fr.', true);
-  if (d.auszahlungen.length) {
-    d.auszahlungen.forEach((r, i) => { if (i < o.maxA) y = pdfRow(doc, bx, y, rh, [[G(num(r.betrag)), bw, R]]); });
-    if (hid.a) y = pdfRow(doc, bx, y, rh, [['+ ' + hid.a + ' weitere: ' + G(r2(d.auszahlungen.slice(o.maxA).reduce((t, r) => t + num(r.betrag), 0))), bw, R, false, 6]]);
-  } else y = pdfRow(doc, bx, y, rh, [['', bw]]);
-  y += 3 * K;
-  y = pdfRow(doc, bx, y, rh, [['Bar Noten / Münz in Fr.', bw, L, true]]);
-  NOTEN.forEach(dn => {
-    const k = denomKey(dn), cnt = d.bargeld[k];
-    if (dn === 1000 && !(num(cnt) > 0)) return;
-    y = pdfRow(doc, bx, y, rh, [[G(dn), 20, L], [raw(cnt), 16, R], [G(c.bargeld[k]), bw - 36, R]]);
-  });
-  y = pdfRow(doc, bx, y, rh, [['Münzen', 36, L], [P2(c.muenzen), bw - 36, R]]);
-  y = pdfRow(doc, bx, y, rh, [['Total Bar Fr.', 36, L, true], [P2(c.barGezaehlt), bw - 36, R, true]]);
-  if (PDF_SHOW_DIFF_BAR) y = pdfRow(doc, bx, y, rh, [['Differenz Bar Fr.', 36, L, true], [P2(c.differenz), bw - 36, R, true]]);
-  y += 3 * K;
-  y = pdfRow(doc, bx, y, rh, [['Waschstrasse', 36, L], [P2(c.barAnteile.wasch), bw - 36, R]]);
-  y = pdfRow(doc, bx, y, rh, [['Waschkarten', 36, L], [P2(c.barAnteile.karten), bw - 36, R]]);
-  y = pdfRow(doc, bx, y, rh, [['Zusatzartikel', 36, L], [P2(c.barAnteile.zusatz), bw - 36, R]]);
-  y = pdfRow(doc, bx, y, rh, [['Staubsauger Fr.', 36, L], [P2(c.barAnteile.staub), bw - 36, R]]);
-
-  /* ---- unten: Bemerkungen (Fliesstext unter den Tabellen) ---- */
-  if (filled(d.bemerkungen)) {
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8 * K); doc.setTextColor(0, 0, 0);
-    let lines = doc.splitTextToSize(String(d.bemerkungen), 150);
-    if (lines.length > o.maxB) { hid.b = lines.length - o.maxB; lines = lines.slice(0, Math.max(0, o.maxB)); if (lines.length) lines[lines.length - 1] = pdfFit(doc, lines[lines.length - 1], 120) + ' … (weiter auf Seite 2)'; else lines = ['Bemerkungen: siehe Seite 2']; }
-    const ty = yLeftEnd + 6 * K, lh = doc.getFontSize() * doc.getLineHeightFactor() * 0.3528;
-    doc.text(lines, M, ty);
-    PDF_MAXY = Math.max(PDF_MAXY, ty + (lines.length - 1) * lh + 1.2 * K);
+  // ---------- Staubsauger ----------
+  cell(0, 12.7, 64.8, 4.8, 'Staubsauger', 8.1);
+  cell(0, 17.5, 27.7, 5.1, 'Staubsauger Nr.-', 7.3); cell(27.7, 17.5, 13.3, 5.1, 'Umsatz', 7.3); cell(41, 17.5, 23.8, 5.1, 'Zeller stand', 7.3);
+  for (let i = 0; i < rS; i++) {
+    const r = d.staub[i] || {}, y = 22.6 + i * hS;
+    cell(0, y, 27.7, hS, d.staub[i] ? 'Staubsauger ' + (i + 1) : '', 7.3, { f: 0.9 });
+    cell(27.7, y, 13.3, hS, raw(r.umsatz), 8.2, { f: 0.88 });
+    cell(41, y, 23.8, hS, raw(r.zaehler), 8.2, { f: 0.87 });
   }
+  const yST = 22.6 + rS * hS;
+  cell(0, yST, 27.7, 4.4, '', 9, { f: 0.9 }); cell(27.7, yST, 13.3, 4.4, G(c.staub), 8.5); cell(41, yST, 23.8, 4.4, '', 9, { f: 0.9 });
+  cell(0, 12.7, 64.8, yST + 4.4 - 12.7, '', 9, { lw: 0.22, f: 1 });
+
+  // ---------- Waschkarten ----------
+  cell(65, 13.4, 92.3, 4.4, 'Waschkarten', 8.2, { f: 0.77 });
+  cell(65, 17.8, 27.6, 9.8, 'Waschkarten Nr.-', 8.4, { f: 0.9 });
+  cell(92.6, 17.8, 9.5, 9.8, 'Wert', 6.4, { f: 1 });
+  cell(102.1, 17.8, 24.9, 5, 'Bar', 5.9, { f: 0.75 }); cell(127, 17.8, 23, 5, 'EC', 5.9, { f: 0.77 });
+  cell(150, 17.8, 7.3, 9.8, ['Trink', 'geld'], 6.4, { f: 0.84 });
+  cell(102.1, 22.8, 15.1, 4.8, 'Anzahl', 6.2, { f: 0.76 }); cell(117.2, 22.8, 9.8, 4.8, 'Total', 6.3, { f: 0.73 });
+  cell(127, 22.8, 12.8, 4.8, 'Anzahl', 6.2, { f: 0.92 }); cell(139.8, 22.8, 10.2, 4.8, 'Total', 6.3, { f: 0.81 });
+  for (let i = 0; i < rK; i++) {
+    const y = 27.6 + i * hK;
+    const r = i < shownK ? d.karten[i] : null, k = r ? c.karten[i] : null;
+    cell(65, y, 27.6, hK, i === 1 ? (d.kartenNr || '') : '', 10.5, { f: 1 });
+    cell(92.6, y, 9.5, hK, r ? raw(r.wert) : '', 8.2, { f: 1 });
+    cell(102.1, y, 15.1, hK, r && filled(r.barAnz) ? String(k.barAnz) : '', 8.2, { f: i < 5 ? 0.8 : 1 });
+    cell(117.2, y, 9.8, hK, r ? G(k.barTot) : '', 8.2, { f: 0.93 });
+    cell(127, y, 12.8, hK, r && filled(r.ecAnz) ? String(k.ecAnz) : '', 8.2, { f: i < 5 ? 0.8 : 1 });
+    cell(139.8, y, 10.2, hK, r ? G(k.ecTot) : '', 8.2, { f: i < 5 ? 0.82 : 1 });
+    cell(150, y, 7.3, hK, r ? entered(r.trink, P2(k.trink)) : '', 6.5, { f: i < 5 ? 0.82 : 1 });
+  }
+  if (hid.k) cell(65, 27.6 + shownK * hK, 92.3, hK, '+ ' + hid.k + ' weitere Zeilen siehe Seite 2', 6.5, { nb: false, b: false, a: 'l', f: 1 });
+  const yKT = 27.6 + rK * hK;
+  cell(65, yKT, 37.1, 4.5, '', 9); cell(102.1, yKT, 24.9, 4.5, 'Total Bar', 8.3, { f: 0.78 }); cell(127, yKT, 23, 4.5, 'Total EC', 8.3, { f: 0.85 });
+  cell(150, yKT, 7.3, 4.5, G(sum(c.karten, k => k.trink)), 8.2, { f: 1 });
+  cell(65, yKT + 4.5, 37.1, 3.8, '', 9); cell(102.1, yKT + 4.5, 24.9, 3.8, G(c.kSum.barTot), 8.2, { f: 0.77 }); cell(127, yKT + 4.5, 23, 3.8, G(c.kSum.ecTot), 8.2, { f: 0.83 });
+  cell(150, yKT + 4.5, 7.3, 3.8, '', 9, { f: 0.9 });
+  cell(65, 13.4, 92.3, yKT + 8.3 - 13.4, '', 9, { lw: TH, f: 1 });
+
+  // ---------- Zusatzartikel ----------
+  const zc = [164.3, 186, 198.7, 208.5, 217.5, 228.5, 237, 248.5, 261];
+  const zw = (i) => zc[i + 1] - zc[i];
+  cell(164.3, 13.6, 96.7, 4.4, 'Zusatzartikel', 8.2);
+  cell(164.3, 18, 44.2, 4.7, '', 9);
+  cell(208.5, 18, 20, 4.7, 'Bar', 5.1, { f: 0.72 }); cell(228.5, 18, 20, 4.7, 'EC', 5.1, { f: 0.81 });
+  cell(248.5, 18, 12.5, 9.3, ['Trink', 'geld'], 5.8, { f: 0.92 });
+  cell(zc[0], 22.7, zw(0), 4.6, 'Artikel Namme', 7.2); cell(zc[1], 22.7, zw(1), 4.6, 'Artikel BZ', 6.2); cell(zc[2], 22.7, zw(2), 4.6, 'wert', 7.2);
+  cell(zc[3], 22.7, zw(3), 4.6, 'Anzahl', 5.4, { f: 0.74 }); cell(zc[4], 22.7, zw(4), 4.6, 'Total', 5.6, { f: 0.75 });
+  cell(zc[5], 22.7, zw(5), 4.6, 'Anzahl', 5.4, { f: 1 }); cell(zc[6], 22.7, zw(6), 4.6, 'Total', 7.3, { f: 0.85 });
+  for (let i = 0; i < rZ; i++) {
+    const y = 27.3 + i * hZ, r = i < shownZ ? d.zusatz[i] : null, k = r ? c.zusatz[i] : null;
+    cell(zc[0], y, zw(0), hZ, r ? r.name : '', 7, { f: 1, wrap: true });
+    cell(zc[1], y, zw(1), hZ, r ? r.nr : '', 7.1, { f: 1 });
+    cell(zc[2], y, zw(2), hZ, r && filled(r.wert) ? P2(num(r.wert)) : '', 7.4, { f: 1 });
+    cell(zc[3], y, zw(3), hZ, r && filled(r.barAnz) ? String(k.barAnz) : '', 7, { f: i < 5 ? 0.8 : 1 });
+    cell(zc[4], y, zw(4), hZ, r ? P2(k.barTot) : '', 7, { f: 0.96 });
+    cell(zc[5], y, zw(5), hZ, r && filled(r.ecAnz) ? String(k.ecAnz) : '', 7, { f: i < 5 ? 0.8 : 1 });
+    cell(zc[6], y, zw(6), hZ, r ? P2(k.ecTot) : '', 7.3, { f: i < 5 ? 0.8 : 1 });
+    cell(zc[7], y, zw(7), hZ, r ? entered(r.trink, P2(k.trink)) : '', 7, { f: i < 5 ? 0.8 : 1 });
+  }
+  if (hid.z) cell(zc[0], 27.3 + shownZ * hZ, 96.7, hZ, '+ ' + hid.z + ' weitere Zeilen siehe Seite 2', 6.5, { b: false, a: 'l', f: 1 });
+  const yZT = 27.3 + rZ * hZ;
+  cell(zc[0], yZT, 44.2, 4.6, '', 9);
+  cell(zc[3], yZT, 20, 4.6, 'Total Bar', 7.5, { f: 0.78 }); cell(zc[5], yZT, 20, 4.6, 'Total EC', 7.4, { f: 0.82 });
+  cell(zc[7], yZT, zw(7), 4.6, P2(sum(c.zusatz, k => k.trink)), 7.5, { f: 1 });
+  cell(zc[0], yZT + 4.6, 44.2, 4.6, '', 9);
+  cell(zc[3], yZT + 4.6, 20, 4.6, P2(c.zSum.barTot), 7.2, { f: 0.8 }); cell(zc[5], yZT + 4.6, 20, 4.6, P2(c.zSum.ecTot), 7.2, { f: 0.8 });
+  cell(zc[7], yZT + 4.6, zw(7), 4.6, '', 9, { f: 0.92 });
+  cell(164.3, 13.6, 96.7, yZT + 9.2 - 13.6, '', 9, { lw: TH, f: 1 });
+
+  // ---------- Auszahlungen (rechts, unter Zusatzartikel) ----------
+  const yAu = 67.3 + gZ;
+  for (let i = 0; i < rA; i++) {
+    const y = yAu + i * 4.1, r = i < shownA ? d.auszahlungen[i] : null;
+    const isMore = i === shownA && hid.a;
+    if (i === 0) cell(164.3, y, 53, 4.1, 'Auszahlungen', 8.8, { f: 0.82 });
+    else if (i === 1) cell(gZ > 0.3 ? 140 : 106, y, gZ > 0.3 ? 77.3 : 111.3, 4.1, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : retur', 9.2, { nb: true, a: 'r' });
+    else cell(106, y, 111.3, 4.1, r ? (r.text || 'Abzug') : (isMore ? '+ ' + hid.a + ' weitere (Seite 2)' : ''), 9.2, { nb: true, a: 'r' });
+    const val = r ? G(num(r.betrag)) : (isMore ? G(r2(d.auszahlungen.slice(o.maxA).reduce((t, x) => t + num(x.betrag), 0))) : '');
+    cell(217.3, y, 43.7, 4.1, val, 12, { b: false, f: 1 });
+  }
+
+  // ---------- Programme ----------
+  const pc = [0.5, 12.8, 27.8, 41.2, 58, 82.5, 92.5, 102.3, 117.3, 127.1, 139.8];
+  const pw = (i) => pc[i + 1] - pc[i];
+  const yP = 75 + dA;
+  cell(0.5, yP, 139.3, 4.8, 'Umsatz Waschstrasse nach Programmen', 9, { f: 0.83 });
+  cell(0.5, yP + 4.8, 92, 4.2, '', 9); cell(92.5, yP + 4.8, 24.8, 4.2, 'Ec', 6.2, { f: 0.8 }); cell(117.3, yP + 4.8, 22.5, 4.2, 'Bon', 6.3, { f: 0.75 });
+  const yH = yP + 9;
+  [['Programm\ne', 6.2, 0.8], ['Preisse', 6.1, 0.8], ['Anzahl', 6.5, 0.8], ['Total Fr.-', 6.4, 0.8], ['Programme', 6.2, 0.95], ['Trinkgeld / oder für Staubsauger', 3.3, 0.95], ['Anzahl', 5.6, 0.8], ['Total Fr.-', 5.8, 0.8], ['Anzahl', 5.6, 0.71], ['Total Fr.-', 5.8, 0.7]].forEach((h, i) => {
+    let t = h[0];
+    if (i === 0) t = ['Programm', 'e']; else if (i === 5) t = ['Trinkgeld / oder', 'für', 'Staubsauger'];
+    cell(pc[i], yH, pw(i), 9.3, t, h[1], { f: h[2] });
+  });
+  const yR = yH + 9.3;
+  for (let i = 0; i < nP; i++) {
+    const p = c.prog.rows[i], pr = d.programme[i], y = yR + i * hP, ec = filled(pr.ecAnz);
+    const late = i >= 6;
+    cell(pc[0], y, pw(0), hP, (i === 6 ? 'P' : 'P ') + (i + 1), 8.6, { f: 1 });
+    cell(pc[1], y, pw(1), hP, P2(p.preis), 8.8, { f: 1 });
+    cell(pc[2], y, pw(2), hP, String(p.anzahl), 8.8, { f: i === 6 ? 0.8 : 1 });
+    cell(pc[3], y, pw(3), hP, P2(p.total), 8.5, { f: 1 });
+    cell(pc[4], y, pw(4), hP, 'P' + (i + 1), i >= 6 ? 11.6 : (i === 5 ? 9.7 : 8.1), { f: 0.93 });
+    const tr = filled(pr.trink);
+    cell(pc[5], y, pw(5), hP, tr ? P2(p.trink) : '', 8.5, { f: tr ? 1 : (late ? 0.71 : 0.84) });
+    if (!late) {
+      cell(pc[6], y, pw(6), hP, ec ? String(p.ecAnz) : '', 8.8, { f: 0.9 });
+      cell(pc[7], y, pw(7), hP, P2(p.ecTot), 9.1, { f: 1 });
+    } else {
+      cell(pc[6], y, pw(6) + pw(7), hP, ec ? [String(p.ecAnz) + '   ' + P2(p.ecTot)] : (i === 6 ? G(p.ecTot) : P2(p.ecTot)), 9.1, { f: 0.74, cx: 109.8 });
+    }
+    cell(pc[8], y, pw(8), hP, filled(pr.bonAnz) ? String(p.bonAnz) : '', 8.5, { f: 0.87 });
+    cell(pc[9], y, pw(9), hP, P2(p.bonTot), 9, { f: 1 });
+  }
+  const yT = yR + nP * hP;
+  cell(pc[0], yT, pw(0) + pw(1), 4.7, '', 9, { f: 1 }); cell(pc[2], yT, pw(2), 4.7, String(c.prog.anzahl), 8.8, { f: 0.87 }); cell(pc[3], yT, pw(3), 4.7, '', 9, { f: 1 });
+  cell(pc[4], yT, pw(4), 4.7, 'Gesamte Trnkgeld', 6.2, { f: 0.96 }); cell(pc[5], yT, pw(5), 4.7, P2(c.trinkTotal), 8.5, { f: 1 });
+  cell(pc[6], yT, pw(6), 4.7, '', 9, { f: 1 }); cell(pc[7], yT, pw(7), 4.7, P2(c.prog.ecTot), 11.8, { f: 1, ov: true, nb: true });
+  cell(pc[8], yT, pw(8), 4.7, '', 9, { f: 1 });
+  cell(pc[9], yT, pw(9), 15, P2(c.prog.bonTot), 8.3, { f: 0.81, dy: 4.3 });
+  const yE = yT + 4.7;
+  cell(0.5, yE, 40.7, 18.5, '', 9, { f: 0.94, nb: true });
+  cell(41.2, yE, 16.8, 9.8, P2(c.prog.total), 8, { f: 0.8, nb: true });
+  cell(58, yE, 44.3, 9.8, 'EC Tagesumsatz', 9.4, { f: 0.8, nb: true });
+  cell(102.3, yE, 15, 9.8, P2(c.ecTerminal), 10.8, { f: 0.8, nb: true, ov: true });
+  cell(41.2, yE + 9.8, 35, 8.7, 'Anzahl Transaktionnen', 7.1, { nb: true, cx: 62 });
+  cell(76.2, yE + 9.8, 32, 8.7, String(c.ecTrans), 10.2, { nb: true, cx: 92.5 });
+  cell(102.3, yE + 10, 15, 8.5, ['Anzahl', 'BON'], 7.5, { f: 0.84, nb: true });
+  cell(117.3, yE + 9.8, 9.8, 8.7, String(c.bonAnz), 10.2, { nb: true });
+  // linke dicke Aussenlinie + Unterstreichung
+  const yEnd = yE + 18.5;
+  cell(0.2, yP, 0.5, yEnd - yP + 0.4, '', 9, { f: 0, nb: true });
+  cell(0.2, yEnd, 41, 0.4, '', 9, { f: 0, nb: true });
+
+  // ---------- Mitte: Rechenblock (Zähler / Tagsumsatz) ----------
+  const mx = 140, ml = 30.3, mv = 28.2, yM = 75.8 + Math.max(dA, sB), hm = 4.44;
+  const mrows = [
+    ['Zeller Ende', raw(d.kasse.ende), 1, 8.2, 10.8, true], ['Zeller start', raw(d.kasse.start), 1, 8.2, 10.8, true], ['Tagsumsatz Fr.-', G(c.waschstrasse), 0.68, 8.4, 10.8, true],
+    ['waschkarten', G(c.kartenTot), 1, 8.3, 10.8, true], ['Zusatzartikel', P2(c.zusatzTot), 0.8, 8.3, 10.8, true], ['+ Staubsauger Fr.-', G(c.staub), 0.8, 8.2, 10.8, true],
+    ['Tagsumsatz Fr.-', P2(c.tagesumsatz), 1, 8.4, 10.7, true], ['- Bon', P2(c.bon), 0.84, 8.3, 10.8, true], ['- EC', P2(c.ecAbzug), 1, 8.3, 10.5, true]];
+  mrows.forEach((r, i) => {
+    const y = yM + i * hm;
+    cell(mx, y, ml, hm, r[0], r[3], { f: r[2], nb: true }); cell(mx + ml, y, mv, hm, r[1], r[4], { f: r[2], nb: true });
+  });
+  let ym = yM + 9 * hm;
+  const rowsAb = Math.max(2, nA);
+  for (let i = 0; i < rowsAb; i++) {
+    const r = i < shownA ? d.auszahlungen[i] : null, isMore = i === shownA && hid.a;
+    let lab = r ? (r.text || 'Abzug') : (isMore ? '+ ' + hid.a + ' weitere (Seite 2)' : '');
+    lab = PDF_ORIG_ABZUG[String(lab).toLowerCase()] || lab;
+    const val = r ? G(num(r.betrag)) : (isMore ? G(r2(d.auszahlungen.slice(o.maxA).reduce((t, x) => t + num(x.betrag), 0))) : '');
+    const h = i === 0 ? 5.6 : 4.6;
+    cell(mx, ym, ml, h, lab, i === 0 ? 7.1 : 6.2, { f: 0.84, nb: true });
+    cell(mx + ml, ym, mv, h, val, 10.6, { f: 0.84, nb: true, b: false });
+    ym += h;
+  }
+  cell(mx, ym, ml, 14, ['Tagsumsatz', 'Bar Fr.-'], 11.2, { f: 0.84, nb: true, dy: 0.7 });
+  cell(mx + ml, ym, mv, 14, P2(c.tagesumsatzBar), 10.7, { f: 0.83, nb: true, cx: 184.8, dy: 0.5 });
+
+  // ---------- rechts: Bar Noten / Münz ----------
+  const yBN = 75.5 + sB;
+  cell(202.5, yBN, 58.5, 4.8, 'Bar Noten / Münz in Fr.-', 9.3, { nb: true });
+  const yNH = yBN + 4.8;
+  cell(217.5, yNH, 19.3, 8.6, 'NOTEN', 5.9, { f: 0.78 }); cell(236.8, yNH, 11.7, 8.6, 'Anzahl', 6.1, { f: 0.78 }); cell(248.5, yNH, 12.5, 8.6, 'Total', 6.4, { f: 0.8 });
+  notenShown.forEach((dn, i) => {
+    const k = denomKey(dn), y = yNH + 8.6 + i * 4.55;
+    cell(220, y, 8.5, 4.55, 'Fr.-', 8.6, { f: 1 }); cell(228.5, y, 8.3, 4.55, G(dn), 8.5, { f: 1 });
+    cell(236.8, y, 11.7, 4.55, raw(d.bargeld[k]), 8.5, { f: 0.8 }); cell(248.5, y, 12.5, 4.55, G(c.bargeld[k]), 8.5, { f: 1 });
+  });
+  const yMz = yNH + 8.6 + notenShown.length * 4.55;
+  cell(202.5, yMz, 26, 5, 'Münzen', 8.4, { f: 1, nb: true, cx: 213.5 }); cell(228.5, yMz, 8.3, 5, '', 9, { f: 0.8 });
+  cell(236.8, yMz, 11.7, 5, P2(c.muenzen), 8.8, { f: 0.8 }); cell(248.5, yMz, 12.5, 5, P2(c.muenzen), 8.8, { f: 1 });
+  const yTB = yMz + 5;
+  cell(198.7, yTB, 30.1, 13.55, 'Total Bar Fr.-', 9.4, { f: 0.83 }); cell(228.8, yTB, 32.2, 13.55, P2(c.barGezaehlt), 11.1, { f: 0.84, cx: 244.5 });
+  const yBl = yTB + 13.55;
+  cell(198.7, yBl, 30.1, 5.5, PDF_SHOW_DIFF_BAR ? 'Differenz Bar Fr.' : '', 7, { f: 0.85, a: 'l' }); cell(228.8, yBl, 32.2, 5.5, PDF_SHOW_DIFF_BAR ? P2(c.differenz) : '', 8.5, { f: 0.85 });
+  const yS = yBl + 5.5, sRows = [['Waschstrasse', c.barAnteile.wasch, 0.82, 0.82], ['Waschkarten', c.barAnteile.karten, 1, 1], ['Zusatzartikel', c.barAnteile.zusatz, 0.68, 0.73], ['Staubsauger', c.barAnteile.staub, 0.83, 0.87]];
+  sRows.forEach((r, i) => {
+    const y = yS + i * 4.8;
+    cell(198.7, y, 30.1, 4.8, r[0], 9.1, { f: r[2], cx: 213.7 }); cell(228.8, y, 32.2, 4.8, P2(r[1]), 10.7, { f: r[3] });
+  });
+  const yFR = yS + 4 * 4.8 + 5.0;
+  muenzShown.forEach((dn, i) => {
+    const k = denomKey(dn), y = yFR + i * 4.55;
+    cell(198.7, y, 18.5, 4.55, 'FR .-', 10.8, { f: 1 }); cell(217.2, y, 11.4, 4.55, G(dn), 9.7, { f: 1 });
+    cell(228.6, y, 20, 4.55, raw(d.bargeld[k]), 9.7, { f: 0.85 }); cell(248.6, y, 12.4, 4.55, G(c.bargeld[k]), 9.7, { f: 0.92 });
+  });
+  const yFRend = yFR + muenzShown.length * 4.55;
+  cell(198.7, yFR, 62.3, yFRend - yFR, '', 9, { lw: TH });
+
+  // ---------- unten links: Differenz EC, Mitteilungen, Fusszeile ----------
+  const yD = Math.max(163.5 + dA + dP, ym + 14 + 3);
+  cell(0.5, yD, 29.8, 5, '', 9, { f: 0.7 }); cell(30.3, yD, 34.9, 5, 'Differenz EC  Fr.-', 12, { f: 0.74 });
+  cell(65.2, yD, 27.4, 5, P2(c.ecDiff === null ? 0 : c.ecDiff), 9, { f: 1 });
+  cell(92.6, yD, 107.8, 5, 'Auszahlung Die Waschkarten die nicht mehr gebraucht werden : returFr.-', 8.4, { a: 'l', f: 1 });
+  const aTop = yD + 5;
+  let notes = [];
+  if (filled(d.bemerkungen)) {
+    notes = pdfNotes(doc, d.bemerkungen);
+    if (notes.length > o.maxB) {
+      hid.b = notes.length - o.maxB; notes = notes.slice(0, Math.max(0, o.maxB));
+      doc.setFont('helvetica', 'bold');
+      if (notes.length) { const l = notes[notes.length - 1]; doc.setFontSize(l.fs); notes[notes.length - 1] = { t: pdfFit(doc, l.t, 120) + ' … (weiter auf Seite 2)', fs: l.fs, b: l.b }; }
+      else notes = [{ t: 'Mitteilungen: siehe Seite 2', fs: 12, b: true }];
+    }
+  }
+  let ncy = 0, noteBot = 0;
+  notes.forEach((n, i) => {
+    const v = n.fs * 0.3528 * 0.75;
+    if (i === 0) ncy = 2.5 + v / 2;
+    else { const pv = notes[i - 1].fs * 0.3528 * 0.75; ncy += 0.5 * (pv + v) + (n.fs >= 15 ? 6.1 : 3 + (n.fs - 9) * 0.2); }
+    n.cy = ncy; noteBot = ncy + v / 2 + 1.3;
+  });
+  const noteH = Math.max(18, noteBot);
+  notes.forEach(n => cell(0.5, aTop + n.cy - 3, 199.5, 6, n.t, n.fs, { nb: true, b: n.b, cx: 100 }));
+  const yF = Math.max(aTop + noteH, yFRend + 0.2);
+  // Fusszeile
+  const sold = c.karten.map((k, i) => [d.karten[i], k]).filter(x => x[0] && (x[1].barAnz + x[1].ecAnz) > 0).map(x => raw(x[0].wert));
+  const nr = d.kartenNr || '';
+  const ftxt = 'Verkaufte waschkarten Stück   *Fr.-  ' + (sold[0] || '') + '  Nr. -' + nr + '   *Fr-  ' + sold.slice(1).join(', ') + (sold.length > 1 ? '  ' : '') + 'Nr.-';
+  cell(0.3, yF, 40.9, 4.6, 'Waschkarten Nr.-', 11, { f: 1, lw: 0.3 });
+  cell(41.2, yF, 176.8, 4.6, ftxt, 10.4, { f: 1, lw: 0.3 });
+  cell(218, yF, 43, 4.6, G(c.muenzen), 10.6, { f: 0.86, lw: 0.3 });
+  flush();
   return { maxY: PDF_MAXY, hidden: hid };
 }
 
@@ -2175,7 +2364,7 @@ function drawPdfPage2(doc, date, d, c, hid) {
     y += 4;
   }
   if (hid.b && filled(d.bemerkungen)) {
-    need(rh * 2); y = pdfRow(doc, M, y, rh, [['Bemerkungen', 283, 'l', true]]);
+    need(rh * 2); y = pdfRow(doc, M, y, rh, [['Mitteilungen', 283, 'l', true]]);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(0, 0, 0);
     String(d.bemerkungen).split('\n').forEach(par => {
       doc.splitTextToSize(par === '' ? ' ' : par, 280).forEach(l => { need(3.6); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(l, M + 1, y + 3); y += 3.6; });
@@ -2189,7 +2378,7 @@ function buildPdf(date, d) {
   d = sanitizeDay(d);              // ungültige Eingaben erscheinen wie in der Berechnung nicht im PDF
   const c = calc(d);
   const mk = () => new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const top = 19;
+  const top = 8;   // OY: oberer Rand des Blatt-Rahmens
   const o = { K: 1, maxK: d.karten.length, maxZ: d.zusatz.length, maxA: d.auszahlungen.length, maxB: 1e9 };
   let r = drawPdfPage(mk(), date, d, c, o);
   if (r.maxY > PDF_LIMIT) {
@@ -2199,7 +2388,7 @@ function buildPdf(date, d) {
     while (r.maxY > PDF_LIMIT && o.K > PDF_KMIN) { o.K = Math.max(PDF_KMIN, o.K * 0.97); r = drawPdfPage(mk(), date, d, c, o); }
     // 2. reicht das nicht: lange Listen kürzen, der Rest kommt auf Seite 2 (Summen bleiben immer vollständig auf Seite 1)
     let guard = 0;
-    const nLines = filled(d.bemerkungen) ? mk().splitTextToSize(String(d.bemerkungen), 150).length : 0;
+    const nLines = filled(d.bemerkungen) ? pdfNotes(mk(), d.bemerkungen).length : 0;
     if (r.maxY > PDF_LIMIT) o.maxB = nLines;
     while (r.maxY > PDF_LIMIT && guard++ < 2000) {
       const cand = [['maxK', o.maxK], ['maxZ', o.maxZ], ['maxA', o.maxA], ['maxB', o.maxB]].filter(x => x[1] > (x[0] === 'maxB' ? 1 : 0));
