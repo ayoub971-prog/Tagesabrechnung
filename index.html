@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
 <meta name="theme-color" content="#0b5f7a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
     --tap:48px;
   }
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%;scroll-padding-top:190px}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:190px}
   body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
        padding-bottom:calc(84px + env(safe-area-inset-bottom))}
   header{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;height:calc(44px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0;
@@ -215,6 +215,28 @@
   .dlg-btns .btn{width:100%;min-height:48px}
   .dlg-box.err h3{color:#b71c1c}
   .prog .top .price{min-height:44px;min-width:44px}
+  /* ===== v14: stabile Grösse beim Tippen, volle Breite auf dem Handy ===== */
+  html,body{overflow-x:clip}
+  input,select,textarea{font-size:18px}
+  /* Hinweisfelder behalten ihren Platz, auch wenn sie leer/ausgeblendet sind -> nichts verschiebt sich beim Tippen */
+  .wmsg.hidden,[data-warn].hidden,#waWarn.hidden,#bonGezMsg.hidden,#rundHint.hidden,
+  .msgslot > .hidden{display:block!important;visibility:hidden}
+  .wmsg,[data-warn],#bonGezMsg{min-height:1.4em}
+  #rundHint{min-height:1.4em}
+  .msgslot{display:grid}
+  .msgslot > *{grid-area:1/1;min-height:1.4em}
+  .msgslot{min-height:65px}   /* Platz für bis zu 3 Zeilen Kassen-Hinweis */
+  /* Handy: Karten fast bis zum Rand (ca. 8px) */
+  @media (max-width:600px){
+    main{padding:10px 8px}
+    .pages{padding-left:8px;padding-right:8px;margin-left:-8px;margin-right:-8px}
+    .card{padding:12px}
+  }
+  /* Chrome "Desktop-Website" auf dem Handy: Seite wird 980px breit dargestellt und verkleinert.
+     html wird per JS so vergrössert (zoom), dass die Darstellung wieder der Handy-Breite entspricht. */
+  html.deskphone main{max-width:none;padding:10px 8px}
+  html.deskphone .pages{padding-left:8px;padding-right:8px;margin-left:-8px;margin-right:-8px}
+  html.deskphone .card{padding:12px}
 </style>
 </head>
 <body>
@@ -289,8 +311,8 @@
           <div class="f"><label class="lbl">Zähler Ende</label><input class="num" id="kaEnde" data-kind="money" inputmode="decimal" autocomplete="off"></div>
           <div class="f" style="text-align:right"><span class="lbl">Umsatz Waschstrasse</span><b id="waschUmsatz" style="font-size:20px"></b></div>
         </div>
-        <div class="info hidden" id="kaInfo"></div>
-        <div class="info src hidden" id="kaSrc"></div>
+        <div class="msgslot" id="kaSlot"><div class="info hidden" id="kaInfo"></div>
+        <div class="info src hidden" id="kaSrc"></div></div>
         <p class="note">Ende − Start = Umsatz Waschstrasse (Kommastellen erlaubt). Ohne Zähler wird die Summe der Programme verwendet.</p>
       </div>
       <div class="card">
@@ -544,7 +566,7 @@ const DENOM = NOTEN.concat(MUENZEN);
 const LS_DAY = 'wsabr.day.';        // + YYYY-MM-DD
 const LS_SETTINGS = 'wsabr.settings';
 const DAY_VERSION = 2;
-const APP_VERSION = 'v13';          // = Name des Service-Worker-Caches (wsabr-v13)
+const APP_VERSION = 'v14';          // = Name des Service-Worker-Caches (wsabr-v14)
 const APP_STAND = '14.12.2026';
 const LS_META = 'wsabr.meta';
 
@@ -3148,6 +3170,56 @@ $('ocrEndeGal').addEventListener('click', () => ocrPick('ende', true));
   renderBackupInfo();
   backupReminder();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+
+<script>
+/* v14: Chrome "Desktop-Website" auf dem Handy erkennen (Layout ~980px, Bildschirm schmal) und Darstellung angleichen.
+   Ändert keine Berechnungen. */
+(function () {
+  var root = document.documentElement, last = '';
+  function fit() {
+    var sw = Math.min(screen.width || 0, screen.height || 0);
+    var lw = root.clientWidth || window.innerWidth;
+    var on = sw > 0 && sw <= 600 && lw >= sw * 1.3 && (navigator.maxTouchPoints || 0) > 0;
+    var z = on ? (lw / sw) : 1;
+    var key = on ? z.toFixed(4) : '';
+    if (key === last) return;
+    last = key;
+    root.style.zoom = on ? key : '';
+    root.classList.toggle('deskphone', on);
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 50); });
+  window.addEventListener('pageshow', fit);
+})();
+/* v14: Ausgeblendete Hinweistexte behalten ihren letzten Text (unsichtbar), damit ihr Platz erhalten bleibt
+   und sich beim Tippen nichts verschiebt. Berechnungen und Funktionen bleiben unverändert. */
+(function () {
+  var SEL = '.wmsg, .info, .carry-hint';
+  var last = new WeakMap(), busy = false;
+  function each(root, fn) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.matches(SEL)) fn(root);
+    root.querySelectorAll(SEL).forEach(fn);
+  }
+  function fix(e) {
+    if (e.id === 'noticeBar') return;
+    var t = e.textContent;
+    if (t.trim()) { last.set(e, t); return; }
+    if (e.classList.contains('hidden') && last.has(e)) { busy = true; e.textContent = last.get(e); busy = false; }
+  }
+  new MutationObserver(function (ms) {
+    if (busy) return;
+    ms.forEach(function (m) {
+      if (m.type === 'childList') {
+        each(m.target, fix);
+        m.addedNodes.forEach(function (n) { each(n, fix); });
+      } else each(m.target, fix);
+    });
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  document.querySelectorAll(SEL).forEach(fix);
 })();
 </script>
 </body>
